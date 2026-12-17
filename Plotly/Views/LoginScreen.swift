@@ -155,7 +155,7 @@ struct LoginScreen: View {
                     }
                 }
             }
-            .background(Color(.secondarySystemBackground).opacity(0.78), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 }

@@ -53,12 +53,12 @@ Status is based on source inspection. “Present in code” does not mean tested
 | Product feature or need | Product status | What the application currently contains |
 |---|---|---|
 | Enter multiple destinations | Confirmed MVP requirement | MapKit place suggestions can be selected and added repeatedly. Mocked search/add coverage exists; live search and device behavior remain unverified. |
-| Generate an efficient route connecting destinations | Confirmed MVP requirement | Stop order can be changed with nearest-next and farthest-first straight-line distance heuristics. There is no road-aware route, driving-time estimate, or global shortest-route calculation. |
+| Generate an efficient route connecting destinations | Confirmed MVP requirement | The Optimize Route UI remains available with nearest-next and farthest-first straight-line distance heuristics and optional fixed start/end stops. Manual drag-and-drop reordering is temporarily disabled. There is no road-aware route, driving-time estimate, or global shortest-route calculation. |
 | Consider apartment viewing opening hours | Idea; not a confirmed MVP requirement | No opening-hours or appointment-window logic was found. |
 | Consider traffic conditions | Idea; not a confirmed MVP requirement | No traffic-aware logic was found. |
 | Display useful destination information | Product need; details not finalized | Place names, formatted addresses, coordinates, and user-authored stop notes are represented. Apartment-specific details are not present. |
 | Save routes for later | Confirmed MVP requirement | SwiftData stores local plans and stops; recent routes and bookmarks are implemented in code. Persistence across a real-device relaunch has not been verified in this walkthrough. |
-| Organize multiple visits efficiently | Product goal | The itinerary list, manual stop reordering, and heuristic ordering support basic organization. Opening times and appointment schedules are not considered. |
+| Organize multiple visits efficiently | Product goal | The itinerary list supports basic organization, but users currently cannot change visit order. Opening times and appointment schedules are not considered. |
 | Provide a user-friendly interface | Product goal | SwiftUI map, search panel, itinerary, route editor, and navigation controls are present. Usability has not been validated with users. |
 
 ## Other ideas and future possibilities

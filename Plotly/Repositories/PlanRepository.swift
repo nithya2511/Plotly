@@ -12,6 +12,7 @@ protocol PlanRepository {
     func addStop(_ place: PlaceDetails) throws -> PlanSnapshot
     func updatePlanDetails(title: String, isFavorite: Bool) throws -> PlanSnapshot
     func updatePlanCompletion(isCompleted: Bool) throws -> PlanSnapshot
+    func restartCurrentPlanProgress() throws -> PlanSnapshot
     func updateActiveNavigationStop(id: UUID?) throws -> PlanSnapshot
     func updateStopNote(id: UUID, note: String) throws -> PlanSnapshot
     func updateStopProgress(id: UUID, state: StopProgressState) throws -> PlanSnapshot
@@ -171,6 +172,22 @@ final class SwiftDataPlanRepository: PlanRepository {
             plan.activeNavigationStopID = nil
         }
         plan.updatedAt = Date()
+        try modelContext.save()
+        return try snapshot(for: plan)
+    }
+
+    func restartCurrentPlanProgress() throws -> PlanSnapshot {
+        let plan = try currentPlan()
+        let now = Date()
+        plan.completedAt = nil
+        plan.activeNavigationStopID = nil
+        plan.updatedAt = now
+
+        for stop in try stops(for: plan.id) {
+            stop.progressState = .notStarted
+            stop.updatedAt = now
+        }
+
         try modelContext.save()
         return try snapshot(for: plan)
     }

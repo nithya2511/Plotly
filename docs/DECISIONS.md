@@ -40,6 +40,21 @@ Append new entries in date order. Preserve history; mark an entry superseded whe
 - **Consequences:** If location is denied, stale, or too imprecise, no proximity prompt appears; explicit leg actions remain available. Adding an unvisited stop to a completed trip reopens it while preserving existing leg states.
 - **Implementation status:** Implemented in source on 2026-12-17. Debug simulator build succeeded; location behavior, persistence upgrade, and navigation UX remain unverified on a physical device.
 
+## 2026-12-17 — Temporarily disable manual waypoint drag reordering
+
+- **Decision:** Remove manual drag-and-drop reordering from the stop list. Keep the Optimize Route button and its nearest/farthest heuristic and fixed-start/fixed-end options available.
+- **Alternatives considered:** Disable all stop-order changes, including optimization, or retain manual drag alongside route optimization.
+- **Reason:** Manual drag has unresolved edge cases; the route optimizer remains a core MVP action.
+- **Consequences:** Users can still change visit order through Optimize Route, but cannot drag individual stops. Newly added destinations append to the current order.
+- **Implementation status:** Drag/drop handlers were removed; optimizer controls remain available.
+
+## 2026-12-17 — Add Restart trip to itinerary actions
+
+- **Decision:** Add “Restart trip” to the three-dot menu beside the bookmark control. Require confirmation, then reset every stop to not started and clear whole-trip completion and active navigation state.
+- **Preserve:** Keep the route, stop order, notes, and bookmark so the same itinerary can be taken again.
+- **Reason:** The user wants a direct way to revisit an itinerary without rebuilding it.
+- **Implementation status:** Added to source; Debug simulator build succeeded. Runtime behavior and persisted reset have not been tested on device.
+
 ## Open decisions (no selection recorded)
 
 ### Route semantics

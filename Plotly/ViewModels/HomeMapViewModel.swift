@@ -56,6 +56,7 @@ final class HomeMapViewModel: ObservableObject {
     private let locationService: LocationService
     private let navigationService: RouteNavigationService
     private var searchTask: Task<Void, Never>?
+    private var searchRequestID = UUID()
     private var mapFeatureDetailsTask: Task<Void, Never>?
     private var deleteUndoTask: Task<Void, Never>?
     private var locationTask: Task<Void, Never>?
@@ -128,26 +129,24 @@ final class HomeMapViewModel: ObservableObject {
     }
 
     func suspendForBackground() {
-        searchTask?.cancel()
-        searchTask = nil
+        cancelSearchRequest(clearSuggestions: true)
         mapFeatureDetailsTask?.cancel()
         mapFeatureDetailsTask = nil
         locationTask?.cancel()
         locationTask = nil
         locationService.cancelCurrentRequest()
-        isSearching = false
-        suggestions = []
     }
 
     func clearSearch() {
-        searchTask?.cancel()
-        searchText = ""
-        suggestions = []
-        isSearching = false
+        if searchText.isEmpty {
+            cancelSearchRequest(clearSuggestions: true)
+        } else {
+            searchText = ""
+        }
     }
 
     func addStop(from suggestion: PlaceSuggestion) {
-        searchTask?.cancel()
+        cancelSearchRequest(clearSuggestions: false)
         isAddingStop = true
         pendingStopName = suggestion.primaryText
         errorMessage = nil
@@ -183,9 +182,7 @@ final class HomeMapViewModel: ObservableObject {
             return AddressImportResult(totalCount: 0, addedCount: 0, failedAddresses: [])
         }
 
-        searchTask?.cancel()
-        suggestions = []
-        isSearching = false
+        cancelSearchRequest(clearSuggestions: true)
         isAddingStop = true
         isImportingStops = true
         errorMessage = nil
@@ -260,7 +257,6 @@ final class HomeMapViewModel: ObservableObject {
     }
 
     func stageMapPin(at coordinate: CLLocationCoordinate2D) {
-        searchTask?.cancel()
         mapFeatureDetailsTask?.cancel()
         clearSearch()
         draftMapPinCoordinate = coordinate
@@ -270,7 +266,6 @@ final class HomeMapViewModel: ObservableObject {
     }
 
     func stageMapFeature(_ mapFeature: MapFeature) {
-        searchTask?.cancel()
         mapFeatureDetailsTask?.cancel()
         clearSearch()
 
@@ -654,6 +649,23 @@ final class HomeMapViewModel: ObservableObject {
         }
     }
 
+    func restartRoute() {
+        guard !stops.isEmpty else { return }
+        do {
+            apply(try repository.restartCurrentPlanProgress())
+            isNavigatingRoute = false
+            arrivalConfirmationStop = nil
+            selectedStopID = stops.first?.id
+            if let firstStop = stops.first {
+                mapFocusRequest = MapStopFocusRequest(stopID: firstStop.id)
+            }
+            refreshRecentPlans()
+            refreshBookmarkedPlans()
+        } catch {
+            errorMessage = UserFacingErrorMessage.updateProgress
+        }
+    }
+
     func nextNavigationStop() -> PlanStopSnapshot? {
         guard !isPlanCompleted else { return nil }
         return nextUnvisitedStop()
@@ -694,30 +706,46 @@ final class HomeMapViewModel: ObservableObject {
         }
     }
 
-    private func scheduleSearch() {
+    private func cancelSearchRequest(clearSuggestions: Bool) {
+        searchRequestID = UUID()
         searchTask?.cancel()
+        searchTask = nil
+        searchService.cancelSuggestions()
+        isSearching = false
+        if clearSuggestions {
+            suggestions = []
+        }
+    }
+
+    private func scheduleSearch() {
+        cancelSearchRequest(clearSuggestions: true)
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard query.count >= 2 else {
-            suggestions = []
-            isSearching = false
             return
         }
 
+        let requestID = UUID()
+        searchRequestID = requestID
         isSearching = true
         searchTask = Task {
             do {
                 try await Task.sleep(nanoseconds: 280_000_000)
-                guard !Task.isCancelled else { return }
+                try Task.checkCancellation()
                 let results = try await searchService.suggestions(for: query, near: userCoordinate)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, searchRequestID == requestID else { return }
                 suggestions = results
                 isSearching = false
+                searchTask = nil
             } catch is CancellationError {
+                guard searchRequestID == requestID else { return }
                 isSearching = false
+                searchTask = nil
             } catch {
+                guard !Task.isCancelled, searchRequestID == requestID else { return }
                 suggestions = []
                 isSearching = false
+                searchTask = nil
                 errorMessage = UserFacingErrorMessage.placeSearch
             }
         }

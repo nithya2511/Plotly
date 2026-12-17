@@ -6,10 +6,12 @@
 - The UI mostly consumes snapshot value types while SwiftData models remain in repositories. This is a useful boundary to preserve.
 - No external package dependencies are declared. MapKit/Apple Maps, Core Location, SwiftData, and AuthenticationServices are the platform dependencies.
 - Most home flow/state is concentrated in `Plotly/Views/HomeMapScreen.swift` (about 2,500 lines) and `Plotly/ViewModels/HomeMapViewModel.swift` (about 900 lines). Extract cohesive features incrementally as they change.
+- The itinerary `PlanSheet` uses SwiftUI's thin material for a lightly translucent, blurred map backdrop with a subtle separator border. Its stop group and individual rows use opaque semantic surfaces to keep route details legible. These adapt to light/dark appearance.
+- `RoutePlannerSheet` uses custom selectable cards for ordering modes and compact endpoint menus instead of the default `Form` layout. It retains the existing planning behavior, opens at the large detent, has one visible heading (“Optimize Route”), and explains that ordering uses straight-line distance, not driving distance or traffic.
 
 ## Search and place identity
 
-- `MapKitPlaceSearchService` wraps `MKLocalSearchCompleter` with a single stored checked continuation. Cancellation is not propagated to that continuation, and the completer callback has no request token. `HomeMapViewModel.scheduleSearch()` cancels prior tasks but retains old suggestions while a new query is pending; a canceled task can also write `isSearching = false` after a newer task starts.
+- Each MapKit autocomplete query now gets its own `MKLocalSearchCompleter` request object and checked continuation. Cancellation resumes that continuation exactly once, detaches the delegate, and discards the request; late callbacks are ignored by request-object identity. `MKLocalSearchCompleter` does not expose a direct operation-cancel API, so cancellation closes Plotly's continuation and callback path even if MapKit finishes internal work. `HomeMapViewModel` clears old suggestions on query changes and uses a request ID so only the current query can update suggestions, loading state, or errors. Live MapKit cancellation behavior still needs device/network verification.
 - Autocomplete IDs are built from `title|subtitle`; repository duplicate prevention compares exact `placeID` strings. Similar places returned with different completion text may not deduplicate consistently.
 - Search depends on Apple’s MapKit service and network access. The current unit tests use mocks and do not verify live service behavior.
 
@@ -19,6 +21,14 @@
 - The map draws `MapPolyline(coordinates: stops.map(\.coordinate))`. This connects points directly; it does not request road geometry or travel-time estimates.
 - `RoutePlanner` uses `CLLocation.distance(from:)` for nearest/farthest heuristics. It does not account for roads, traffic, opening hours, or appointment windows.
 - The route overview bounds use min/max latitude and longitude; this simple bounding approach does not handle routes crossing the antimeridian.
+- Manual waypoint drag/drop UI was disabled on 2026-12-17. The Optimize Route button and planner sheet remain available and can reorder stops through straight-line nearest/farthest heuristics, with optional fixed endpoints. New stops append to the current order.
+- The original system-blue accent palette has been restored. Route stop completion and destination markers continue to use semantic green/red colors.
+- The splash screen uses a plain system background with no full-screen tint. Its route mark retains the original blue route, green start point, and red destination pin. The icon tile has an 80%-opaque secondary system surface with a clipped, blurred blue/green/yellow map-inspired palette under the mark; the route icon colors remain unchanged.
+- The hamburger drawer uses explicit blue icons and custom blue disclosure chevrons so List/Button tint does not override the intended colors. Labels use primary/dark text; only “Leave guest mode” has blue label text. Completed route titles use a secondary label color while their icons remain blue.
+- Starting a new route from the hamburger drawer now expands the itinerary sheet so its empty-state prompt is visible; a new route correctly starts without stops.
+- The itinerary header's bookmark and trip-actions controls are plain blue icon buttons without bordered backgrounds.
+- “Restart trip” is an atomic repository operation: it resets every stop's progress, clears plan completion and the active navigation stop, and preserves route content, order, notes, and favorite state. It is confirmed from the itinerary's trip-actions menu.
+- When every stop is completed, the itinerary replaces the Optimize Route button with a Trip complete banner. The banner fades in gently, followed by a slower checkmark and staggered sparkle; it has no haptic feedback and respects Reduce Motion. Partial trip completion keeps the optimizer action.
 
 ## Navigation progress
 

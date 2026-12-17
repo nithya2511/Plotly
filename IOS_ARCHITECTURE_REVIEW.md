@@ -4,6 +4,8 @@ I reviewed the current workspace, including the recent change that hides address
 
 **Overall:** Plotly has a sensible starting architecture for a prototype. Its service and repository protocols, dependency injection, and value snapshots make core behavior testable. It is **not yet easy to extend safely**: several correctness risks sit in asynchronous flows, and most of the UI and view-model logic is concentrated in two very large files.
 
+**Follow-up status (2026-12-17):** The navigation-on-return finding below has been addressed: returning from Apple Maps alone no longer completes a stop. The search cancellation finding has also been addressed in source with per-query completer/continuation ownership and request-ID guards. Both fixes compile in a Debug simulator build; neither has been verified against live MapKit on a physical device. The review findings below preserve the original audit snapshot and should be read with this status note.
+
 ## High-priority findings
 
 1. **Returning from Apple Maps marks a stop visited automatically.** `HomeMapScreen` calls `completeActiveNavigationStopOnReturn()` when the app becomes active, and that method saves the stop as complete. Returning can mean the user canceled or switched apps, so this can corrupt route progress. See `Plotly/Views/HomeMapScreen.swift:274` and `Plotly/ViewModels/HomeMapViewModel.swift:562`.

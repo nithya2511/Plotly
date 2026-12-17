@@ -1480,6 +1480,32 @@ private final class MockPlanRepository: PlanRepository {
         return plan
     }
 
+    func restartCurrentPlanProgress() throws -> PlanSnapshot {
+        let resetStops = plan.stops.map { stop in
+            PlanStopSnapshot(
+                id: stop.id,
+                placeID: stop.placeID,
+                name: stop.name,
+                formattedAddress: stop.formattedAddress,
+                latitude: stop.latitude,
+                longitude: stop.longitude,
+                note: stop.note,
+                sortIndex: stop.sortIndex,
+                progressState: .notStarted
+            )
+        }
+        plan = PlanSnapshot(
+            id: plan.id,
+            title: plan.title,
+            isFavorite: plan.isFavorite,
+            stops: resetStops,
+            isCurrent: plan.isCurrent,
+            completedAt: nil,
+            activeNavigationStopID: nil
+        )
+        return plan
+    }
+
     func updateActiveNavigationStop(id: UUID?) throws -> PlanSnapshot {
         plan = PlanSnapshot(
             id: plan.id,
@@ -1685,6 +1711,8 @@ private final class MockPlaceSearchService: PlaceSearchService {
         }
         return stubSuggestions
     }
+
+    func cancelSuggestions() {}
 
     func details(for suggestion: PlaceSuggestion) async throws -> PlaceDetails {
         if let detailsError {

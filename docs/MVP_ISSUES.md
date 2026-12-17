@@ -10,7 +10,7 @@ Audit findings and release work to resolve before the first public release. Addr
 
 - **Type:** MVP gap
 - **Priority:** Release decision
-- **Current behavior:** Route ordering uses straight-line distances with a nearest-neighbor heuristic. The map draws a straight line between stop coordinates.
+- **Current behavior:** Optimize Route can change stop order using straight-line heuristics; manual drag reordering is temporarily disabled due to edge cases. The map draws a straight line between stop coordinates.
 - **Impact:** The result is not necessarily the shortest or fastest driving route and does not show the actual road path.
 - **Required decision:** Either define the MVP as stop-order suggestions and label the feature accordingly, or implement road-based route calculation, road geometry, and travel estimates.
 - **Relevant code:** `Plotly/Services/RoutePlanner.swift`, `Plotly/Views/PlannerMapView.swift`
@@ -45,4 +45,4 @@ Audit findings and release work to resolve before the first public release. Addr
 
 ## Audit assessment
 
-The project already contains most of the MVP's user-facing pieces and builds successfully. The main gap is that route optimization and the map currently represent distance-based stop ordering and straight lines, not a calculated driving route. App Store readiness also has unresolved privacy and sign-in configuration items.
+The project contains much of the MVP's user-facing functionality and the current Debug simulator build succeeds. Route order can be suggested by straight-line heuristics; manual drag reordering is temporarily unavailable. The map geometry remains a straight line rather than calculated driving directions. App Store readiness also has unresolved privacy and sign-in configuration items.

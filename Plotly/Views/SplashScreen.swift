@@ -3,36 +3,44 @@ import SwiftUI
 struct SplashScreen: View {
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [
-                    Color(.systemBackground),
-                    Color(.systemBlue).opacity(0.14),
-                    Color(.systemBackground)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            Color(.systemBackground)
             .ignoresSafeArea()
 
             VStack(spacing: 24) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(.systemBlue).opacity(0.18),
-                                    Color(.systemBlue).opacity(0.06)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                        .fill(Color(.secondarySystemBackground).opacity(0.80))
                         .frame(width: 116, height: 116)
                         .overlay {
-                            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                                .strokeBorder(Color(.systemBlue).opacity(0.16), lineWidth: 1)
+                            ZStack {
+                                Circle()
+                                    .fill(Color(.systemBlue).opacity(0.22))
+                                    .frame(width: 90, height: 90)
+                                    .offset(x: -25, y: -25)
+
+                                Ellipse()
+                                    .fill(Color(.systemGreen).opacity(0.18))
+                                    .frame(width: 88, height: 72)
+                                    .offset(x: 28, y: 28)
+
+                                Circle()
+                                    .fill(Color(.systemYellow).opacity(0.14))
+                                    .frame(width: 66, height: 66)
+                                    .offset(x: 31, y: -30)
+                            }
+                            .frame(width: 116, height: 116)
+                            .blur(radius: 22)
+                            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                         }
-                        .shadow(color: .black.opacity(0.14), radius: 18, y: 8)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .fill(Color.black.opacity(0.06))
+                        }
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .strokeBorder(Color(.separator).opacity(0.5), lineWidth: 1)
+                        }
+                        .shadow(color: .black.opacity(0.08), radius: 16, y: 6)
 
                     RouteSplashMark()
                         .frame(width: 88, height: 88)

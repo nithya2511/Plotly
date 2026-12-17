@@ -4,33 +4,58 @@ import MapKit
 import SwiftUI
 
 @MainActor
-final class MapKitPlaceSearchService: NSObject, PlaceSearchService, MKLocalSearchCompleterDelegate {
-    private let completer = MKLocalSearchCompleter()
-    private var suggestionContinuation: CheckedContinuation<[PlaceSuggestion], Error>?
+final class MapKitPlaceSearchService: NSObject, PlaceSearchService {
+    private var activeSuggestionRequest: MapKitSuggestionRequest?
     private var completionsByID: [String: MKLocalSearchCompletion] = [:]
 
-    override init() {
-        super.init()
-        completer.delegate = self
-        completer.resultTypes = [.address, .pointOfInterest]
-    }
-
     func suggestions(for query: String, near coordinate: CLLocationCoordinate2D?) async throws -> [PlaceSuggestion] {
+        try Task.checkCancellation()
+        cancelSuggestions()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 2 else {
             return []
         }
 
-        if let coordinate {
-            let span = MKCoordinateSpan(latitudeDelta: 0.4, longitudeDelta: 0.4)
-            completer.region = MKCoordinateRegion(center: coordinate, span: span)
-        }
+        let request = MapKitSuggestionRequest(query: trimmed, near: coordinate)
+        activeSuggestionRequest = request
 
-        return try await withCheckedThrowingContinuation { continuation in
-            suggestionContinuation?.resume(returning: [])
-            suggestionContinuation = continuation
-            completer.queryFragment = trimmed
+        return try await withTaskCancellationHandler {
+            do {
+                let results = try await request.results()
+                try Task.checkCancellation()
+
+                guard activeSuggestionRequest === request else {
+                    throw CancellationError()
+                }
+
+                completionsByID = Dictionary(
+                    results.map { ($0.suggestion.placeID, $0.completion) },
+                    uniquingKeysWith: { _, latest in latest }
+                )
+                activeSuggestionRequest = nil
+                return results.map(\.suggestion)
+            } catch {
+                if activeSuggestionRequest === request {
+                    activeSuggestionRequest = nil
+                }
+                throw error
+            }
+        } onCancel: {
+            Task { @MainActor [weak self, weak request] in
+                guard let request else { return }
+                if let self, self.activeSuggestionRequest === request {
+                    self.cancelSuggestions()
+                } else {
+                    request.cancel()
+                }
+            }
         }
+    }
+
+    func cancelSuggestions() {
+        let request = activeSuggestionRequest
+        activeSuggestionRequest = nil
+        request?.cancel()
     }
 
     func details(for suggestion: PlaceSuggestion) async throws -> PlaceDetails {
@@ -133,27 +158,100 @@ final class MapKitPlaceSearchService: NSObject, PlaceSearchService, MKLocalSearc
         )
     }
 
+}
+
+@MainActor
+private final class MapKitSuggestionRequest: NSObject, MKLocalSearchCompleterDelegate {
+    struct ResultItem {
+        let suggestion: PlaceSuggestion
+        let completion: MKLocalSearchCompletion
+    }
+
+    private var completer: MKLocalSearchCompleter?
+    private var continuation: CheckedContinuation<[ResultItem], Error>?
+    private var isFinished = false
+    private let query: String
+
+    init(query: String, near coordinate: CLLocationCoordinate2D?) {
+        self.query = query
+        super.init()
+
+        let completer = MKLocalSearchCompleter()
+        completer.resultTypes = [.address, .pointOfInterest]
+        if let coordinate {
+            completer.region = MKCoordinateRegion(
+                center: coordinate,
+                span: MKCoordinateSpan(latitudeDelta: 0.4, longitudeDelta: 0.4)
+            )
+        }
+        self.completer = completer
+        completer.delegate = self
+    }
+
+    func results() async throws -> [ResultItem] {
+        try Task.checkCancellation()
+
+        return try await withCheckedThrowingContinuation { continuation in
+            guard !isFinished else {
+                continuation.resume(throwing: CancellationError())
+                return
+            }
+            self.continuation = continuation
+            completer?.queryFragment = query
+        }
+    }
+
+    func cancel() {
+        finish(.failure(CancellationError()))
+    }
+
     nonisolated func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
-        Task { @MainActor in
-            let suggestions = completer.results.map { completion in
-                let id = [completion.title, completion.subtitle].joined(separator: "|")
-                completionsByID[id] = completion
-                return PlaceSuggestion(
-                    placeID: id,
-                    primaryText: completion.title,
-                    secondaryText: completion.subtitle
+        Task { @MainActor [weak self] in
+            guard
+                let self,
+                let activeCompleter = self.completer,
+                activeCompleter === completer
+            else {
+                return
+            }
+
+            let results = activeCompleter.results.map { completion in
+                let placeID = [completion.title, completion.subtitle].joined(separator: "|")
+                return ResultItem(
+                    suggestion: PlaceSuggestion(
+                        placeID: placeID,
+                        primaryText: completion.title,
+                        secondaryText: completion.subtitle
+                    ),
+                    completion: completion
                 )
             }
-            suggestionContinuation?.resume(returning: suggestions)
-            suggestionContinuation = nil
+            self.finish(.success(results))
         }
     }
 
     nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        Task { @MainActor in
-            suggestionContinuation?.resume(throwing: error)
-            suggestionContinuation = nil
+        Task { @MainActor [weak self] in
+            guard
+                let self,
+                let activeCompleter = self.completer,
+                activeCompleter === completer
+            else {
+                return
+            }
+            self.finish(.failure(error))
         }
+    }
+
+    private func finish(_ result: Result<[ResultItem], Error>) {
+        guard !isFinished else { return }
+        isFinished = true
+
+        let continuation = self.continuation
+        self.continuation = nil
+        completer?.delegate = nil
+        completer = nil
+        continuation?.resume(with: result)
     }
 }
 

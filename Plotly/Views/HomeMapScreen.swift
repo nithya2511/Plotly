@@ -1,7 +1,6 @@
 import SwiftData
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 extension Notification.Name {
     static let plotlyDismissKeyboard = Notification.Name("plotlyDismissKeyboard")
@@ -249,6 +248,7 @@ struct HomeMapScreen: View {
                     viewModel: viewModel,
                     account: account,
                     onSignOut: onSignOut,
+                    sheetDetent: $sheetDetent,
                     isPresented: $isMainMenuPresented
                 )
                 .transition(.move(edge: .leading).combined(with: .opacity))
@@ -385,7 +385,6 @@ private enum PlanSheetDetent {
         let addingStopHeight: CGFloat = isAddingStop ? 58 : 0
         let listBottomPadding: CGFloat = 12
         let optimizeButtonAreaHeight: CGFloat = 80
-
         return sheetChromeHeight
             + routeMetaHeight
             + (CGFloat(stopCount) * estimatedStopRowHeight)
@@ -467,8 +466,11 @@ private struct MainMenuDrawer: View {
     @ObservedObject var viewModel: HomeMapViewModel
     let account: UserAccountSnapshot
     let onSignOut: () -> Void
+    @Binding var sheetDetent: PlanSheetDetent
     @Binding var isPresented: Bool
     @State private var isNewRouteConfirmationPresented = false
+    @State private var isRecentRoutesExpanded = false
+    @State private var areBookmarkedRoutesExpanded = false
 
     private var appAppearanceMode: AppAppearanceMode {
         AppAppearanceMode.normalized(appAppearanceModeRawValue)
@@ -488,6 +490,13 @@ private struct MainMenuDrawer: View {
         }
     }
 
+    private func showNewRoute() {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+            sheetDetent = .expanded
+            isPresented = false
+        }
+    }
+
     var body: some View {
         GeometryReader { proxy in
             NavigationStack {
@@ -496,89 +505,125 @@ private struct MainMenuDrawer: View {
                         Button {
                             if viewModel.stops.isEmpty || viewModel.isPlanFavorite {
                                 viewModel.createNewRoute()
-                                close()
+                                showNewRoute()
                             } else {
                                 isNewRouteConfirmationPresented = true
                             }
                         } label: {
-                            Label("New route", systemImage: "plus.circle.fill")
+                            Label {
+                                Text("New route")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(Color.primary)
+                            } icon: {
+                                Image(systemName: "plus.circle.fill")
+                                    .foregroundStyle(Color(.systemBlue))
+                            }
                         }
+                        .buttonStyle(.plain)
                     } header: {
                         DrawerSectionHeader("Create")
                     }
 
                     Section {
-                        DrawerRouteGroupLabel("Recent routes")
-
-                        if !viewModel.recentPlans.isEmpty {
-                            ForEach(viewModel.recentPlans) { plan in
-                                Button {
-                                    viewModel.selectRecentPlan(plan)
-                                    close()
-                                } label: {
-                                    RouteDrawerRow(
-                                        plan: plan,
-                                        currentPlanID: viewModel.currentPlanID,
-                                        systemImage: plan.isFavorite ? "bookmark.fill" : "clock",
-                                        iconColor: plan.isFavorite ? Color(.systemBlue) : .secondary
-                                    )
-                                }
-                                .buttonStyle(.plain)
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isRecentRoutesExpanded.toggle()
                             }
-                        } else {
-                            DrawerEmptyStateRow(
-                                title: "No recent routes",
-                                subtitle: "Routes you create will appear here.",
-                                systemImage: "clock"
+                        } label: {
+                            DrawerRouteToggleLabel(
+                                title: "Recent routes",
+                                systemImage: "clock",
+                                count: viewModel.recentPlans.count,
+                                isExpanded: isRecentRoutesExpanded
                             )
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(isRecentRoutesExpanded ? "Expanded" : "Collapsed")
 
-                        DrawerRouteGroupLabel("Bookmarked routes")
-
-                        if !viewModel.bookmarkedPlans.isEmpty {
-                            ForEach(visibleBookmarkedPlans) { plan in
-                                Button {
-                                    viewModel.selectBookmarkedPlan(plan)
-                                    close()
-                                } label: {
-                                    RouteDrawerRow(
-                                        plan: plan,
-                                        currentPlanID: viewModel.currentPlanID,
-                                        systemImage: "bookmark.fill",
-                                        iconColor: Color(.systemBlue)
-                                    )
+                        if isRecentRoutesExpanded {
+                            if !viewModel.recentPlans.isEmpty {
+                                ForEach(viewModel.recentPlans) { plan in
+                                    Button {
+                                        viewModel.selectRecentPlan(plan)
+                                        close()
+                                    } label: {
+                                        RouteDrawerRow(
+                                            plan: plan,
+                                            currentPlanID: viewModel.currentPlanID,
+                                            systemImage: plan.isFavorite ? "bookmark.fill" : "clock",
+                                            iconColor: Color(.systemBlue)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
+                            } else {
+                                DrawerEmptyStateRow(
+                                    title: "No recent routes",
+                                    subtitle: "Routes you create will appear here.",
+                                    systemImage: "clock"
+                                )
                             }
+                        }
 
-                            if hiddenBookmarkedRouteCount > 0 {
-                                NavigationLink {
-                                    BookmarkedRoutesList(
-                                        viewModel: viewModel,
-                                        close: close
-                                    )
-                                } label: {
-                                    Label(
-                                        "More bookmarked routes",
-                                        systemImage: "ellipsis.circle"
-                                    )
-                                    .font(.subheadline.weight(.semibold))
-                                }
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                areBookmarkedRoutesExpanded.toggle()
                             }
-                        } else {
-                            DrawerEmptyStateRow(
-                                title: "No bookmarked routes",
-                                subtitle: "Bookmarked routes will appear here.",
-                                systemImage: "bookmark"
+                        } label: {
+                            DrawerRouteToggleLabel(
+                                title: "Bookmarked routes",
+                                systemImage: "bookmark.fill",
+                                count: viewModel.bookmarkedPlans.count,
+                                isExpanded: areBookmarkedRoutesExpanded
                             )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(areBookmarkedRoutesExpanded ? "Expanded" : "Collapsed")
+
+                        if areBookmarkedRoutesExpanded {
+                            if !viewModel.bookmarkedPlans.isEmpty {
+                                ForEach(visibleBookmarkedPlans) { plan in
+                                    Button {
+                                        viewModel.selectBookmarkedPlan(plan)
+                                        close()
+                                    } label: {
+                                        RouteDrawerRow(
+                                            plan: plan,
+                                            currentPlanID: viewModel.currentPlanID,
+                                            systemImage: "bookmark.fill",
+                                            iconColor: Color(.systemBlue)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+
+                                if hiddenBookmarkedRouteCount > 0 {
+                                    NavigationLink {
+                                        BookmarkedRoutesList(
+                                            viewModel: viewModel,
+                                            close: close
+                                        )
+                                    } label: {
+                                        Label {
+                                            Text("More bookmarked routes")
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                        } icon: {
+                                            Image(systemName: "ellipsis.circle")
+                                                .foregroundStyle(Color(.systemBlue))
+                                        }
+                                    }
+                                }
+                            } else {
+                                DrawerEmptyStateRow(
+                                    title: "No bookmarked routes",
+                                    subtitle: "Bookmarked routes will appear here.",
+                                    systemImage: "bookmark"
+                                )
+                            }
                         }
                     } header: {
                         DrawerSectionHeader("Routes")
-                    } footer: {
-                        Text("The latest route and top bookmarked routes are shown here.")
-                            .textCase(nil)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
                     }
 
                     Section {
@@ -593,7 +638,7 @@ private struct MainMenuDrawer: View {
                                     .font(.subheadline.weight(.semibold))
                                 Text(account.email)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color(.secondaryLabel))
                             }
                         }
 
@@ -603,18 +648,27 @@ private struct MainMenuDrawer: View {
                                     .tag(mode.rawValue)
                             }
                         } label: {
-                            Label("Appearance", systemImage: appAppearanceMode.iconName)
+                            Label {
+                                Text("Appearance")
+                                    .foregroundStyle(.primary)
+                            } icon: {
+                                Image(systemName: appAppearanceMode.iconName)
+                                    .foregroundStyle(Color(.systemBlue))
+                            }
                         }
                         .pickerStyle(.menu)
 
-                        Button(role: account.isGuest ? nil : .destructive) {
+                        Button {
                             close()
                             onSignOut()
                         } label: {
-                            Label(
-                                account.isGuest ? "Leave guest mode" : "Sign out",
-                                systemImage: "rectangle.portrait.and.arrow.right"
-                            )
+                            Label {
+                                Text(account.isGuest ? "Leave guest mode" : "Sign out")
+                                    .foregroundStyle(account.isGuest ? Color(.systemBlue) : Color.primary)
+                            } icon: {
+                                Image(systemName: "rectangle.portrait.and.arrow.right")
+                                    .foregroundStyle(Color(.systemBlue))
+                            }
                         }
                     } header: {
                         DrawerSectionHeader("Account")
@@ -628,12 +682,14 @@ private struct MainMenuDrawer: View {
                         Button("Done") {
                             close()
                         }
+                        .foregroundStyle(.primary)
                     }
                 }
             }
             .frame(width: min(340, proxy.size.width * 0.84))
             .frame(maxHeight: .infinity)
             .background(.regularMaterial)
+            .tint(Color(.systemBlue))
             .clipShape(
                 UnevenRoundedRectangle(
                     bottomTrailingRadius: 22,
@@ -650,12 +706,12 @@ private struct MainMenuDrawer: View {
             ) {
                 Button("Save current and start new") {
                     viewModel.createNewRoute()
-                    close()
+                    showNewRoute()
                 }
 
                 Button("Discard current route", role: .destructive) {
                     viewModel.discardCurrentRouteAndCreateNew()
-                    close()
+                    showNewRoute()
                 }
 
                 Button("Cancel", role: .cancel) {}
@@ -697,6 +753,7 @@ private struct BookmarkedRoutesList: View {
         }
         .navigationTitle("Bookmarked Routes")
         .navigationBarTitleDisplayMode(.inline)
+        .tint(Color(.systemBlue))
     }
 }
 
@@ -710,25 +767,39 @@ private struct DrawerSectionHeader: View {
     var body: some View {
         Text(title)
             .font(.caption2.weight(.medium))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(Color(.secondaryLabel))
             .textCase(nil)
     }
 }
 
-private struct DrawerRouteGroupLabel: View {
+private struct DrawerRouteToggleLabel: View {
     let title: String
-
-    init(_ title: String) {
-        self.title = title
-    }
+    let systemImage: String
+    let count: Int
+    let isExpanded: Bool
 
     var body: some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.top, 4)
-            .padding(.bottom, 1)
-            .listRowSeparator(.hidden)
+        HStack(spacing: 10) {
+            Label {
+                Text(title)
+                    .foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: systemImage)
+                    .foregroundStyle(Color(.systemBlue))
+            }
+                .font(.subheadline.weight(.semibold))
+
+            Spacer(minLength: 8)
+
+            Text(count.formatted())
+                .font(.caption.weight(.medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color(.systemBlue))
+                .frame(width: 20, height: 20)
+        }
     }
 }
 
@@ -740,16 +811,16 @@ private struct DrawerEmptyStateRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: systemImage)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(.systemBlue))
                 .frame(width: 26)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(.secondaryLabel))
             }
         }
         .padding(.vertical, 2)
@@ -771,11 +842,11 @@ private struct RouteDrawerRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(plan.title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(plan.isCompleted ? Color(.secondaryLabel) : Color.primary)
                     .lineLimit(1)
                 Text("\(plan.stops.count) \(plan.stops.count == 1 ? "stop" : "stops")")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(.secondaryLabel))
             }
 
             Spacer()
@@ -790,7 +861,6 @@ private struct RouteDrawerRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .opacity(plan.isCompleted ? 0.62 : 1)
     }
 }
 
@@ -877,7 +947,7 @@ private struct SearchPanel: View {
                                     Spacer()
                                     Image(systemName: "plus")
                                         .font(.subheadline.weight(.bold))
-                                        .foregroundStyle(.blue)
+                                        .foregroundStyle(Color(.systemBlue))
                                 }
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 11)
@@ -905,13 +975,14 @@ private struct SearchPanel: View {
 }
 
 private struct PlanSheet: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var viewModel: HomeMapViewModel
     @Binding var detent: PlanSheetDetent
     let isKeyboardVisible: Bool
     let onEditRoute: () -> Void
     let onPlanRoute: () -> Void
     @GestureState private var dragOffset: CGFloat = 0
-    @State private var draggedStopID: UUID?
+    @State private var isRestartTripConfirmationPresented = false
     @State private var isEditingRouteTitle = false
     @State private var routeTitleDraft = ""
     @FocusState private var isRouteTitleFocused: Bool
@@ -971,6 +1042,10 @@ private struct PlanSheet: View {
         !viewModel.stops.isEmpty
     }
 
+    private var hasCompletedAllStops: Bool {
+        !viewModel.stops.isEmpty && viewModel.stops.allSatisfy { $0.progressState == .completed }
+    }
+
     var body: some View {
         VStack(spacing: 14) {
             dragHandle
@@ -981,12 +1056,22 @@ private struct PlanSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .clipped()
 
-                    OptimizeRouteButton(
-                        isEnabled: viewModel.stops.count >= 2,
-                        isOptimized: viewModel.routePlanningMode != .manual,
-                        action: onPlanRoute
-                    )
-                    .padding(.horizontal, 16)
+                    if hasCompletedAllStops {
+                        TripCompletionBanner(stopCount: viewModel.stops.count)
+                            .padding(.horizontal, 16)
+                            .transition(
+                                reduceMotion
+                                    ? .opacity
+                                    : .scale(scale: 0.94).combined(with: .opacity)
+                            )
+                    } else {
+                        OptimizeRouteButton(
+                            isEnabled: viewModel.stops.count >= 2,
+                            isOptimized: viewModel.routePlanningMode != .manual,
+                            action: onPlanRoute
+                        )
+                        .padding(.horizontal, 16)
+                    }
                 }
                 .padding(.bottom, isFull ? 24 : 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -1004,6 +1089,10 @@ private struct PlanSheet: View {
         .padding(.bottom, isFull ? 10 : 0)
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: detent)
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: viewModel.stops.count)
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.78),
+            value: hasCompletedAllStops
+        )
         .animation(.easeInOut(duration: 0.18), value: viewModel.isAddingStop)
         .onChange(of: viewModel.planTitle) { _, newTitle in
             guard !isEditingRouteTitle else { return }
@@ -1032,10 +1121,10 @@ private struct PlanSheet: View {
     private var sheetBackground: some View {
         if isFull {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(.regularMaterial)
+                .fill(.thinMaterial)
         } else {
             UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22)
-                .fill(.regularMaterial)
+                .fill(.thinMaterial)
         }
     }
 
@@ -1043,10 +1132,10 @@ private struct PlanSheet: View {
     private var sheetBorder: some View {
         if isFull {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(.white.opacity(0.28), lineWidth: 1)
+                .strokeBorder(Color(.separator).opacity(0.38), lineWidth: 1)
         } else {
             UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22)
-                .strokeBorder(.white.opacity(0.28), lineWidth: 1)
+                .strokeBorder(Color(.separator).opacity(0.38), lineWidth: 1)
         }
     }
 
@@ -1116,7 +1205,7 @@ private struct PlanSheet: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 38, height: 38)
-                .background(viewModel.isPlanCompleted ? Color(.systemGray) : .blue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(viewModel.isPlanCompleted ? Color(.systemGray) : Color(.systemBlue), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 if isEditingRouteTitle {
@@ -1162,8 +1251,8 @@ private struct PlanSheet: View {
                 Image(systemName: viewModel.isPlanFavorite ? "bookmark.fill" : "bookmark")
                     .font(.headline)
             }
-            .buttonStyle(.bordered)
-            .tint(viewModel.isPlanFavorite ? .blue : .primary)
+            .buttonStyle(.plain)
+            .foregroundStyle(Color(.systemBlue))
             .accessibilityLabel(viewModel.isPlanFavorite ? "Remove route bookmark" : "Bookmark route")
 
             Menu {
@@ -1173,11 +1262,28 @@ private struct PlanSheet: View {
                     Button("Mark trip complete", systemImage: "checkmark.circle", action: viewModel.completeRoute)
                         .disabled(viewModel.stops.isEmpty)
                 }
+
+                Button("Restart trip", systemImage: "arrow.counterclockwise") {
+                    isRestartTripConfirmationPresented = true
+                }
+                .disabled(viewModel.stops.isEmpty)
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.headline)
+                    .foregroundStyle(Color(.systemBlue))
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("Trip actions")
+            .confirmationDialog(
+                "Restart this trip?",
+                isPresented: $isRestartTripConfirmationPresented,
+                titleVisibility: .visible
+            ) {
+                Button("Restart trip", role: .destructive, action: viewModel.restartRoute)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Progress for every stop will be reset. Your destinations, order, and notes will stay.")
+            }
         }
         .padding(.horizontal, 16)
         .contentShape(Rectangle())
@@ -1215,10 +1321,6 @@ private struct PlanSheet: View {
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
                         .onTapGesture(perform: clearRouteInteraction)
-                        .onDrop(of: [UTType.text], isTargeted: nil) { _ in
-                            clearRouteInteraction()
-                            return true
-                        }
 
                     LazyVStack(spacing: 12) {
                         HStack {
@@ -1229,6 +1331,11 @@ private struct PlanSheet: View {
                             Spacer()
                             RouteCountBadge(count: viewModel.stops.count)
                         }
+
+                        Label("Use Optimize Route to adjust stop order", systemImage: "sparkles")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
                         if viewModel.isAddingStop {
                             AddingStopRow(name: viewModel.pendingStopName)
@@ -1256,23 +1363,9 @@ private struct PlanSheet: View {
                                     onMarkNotStarted: { viewModel.markStopNotStarted(stop) },
                                     onDelete: { viewModel.deleteStop(stop) }
                                 )
-                                .onDrag {
-                                    draggedStopID = stop.id
-                                    return NSItemProvider(object: stop.id.uuidString as NSString)
-                                }
-                                .onDrop(
-                                    of: [UTType.text],
-                                    delegate: StopReorderDropDelegate(
-                                        targetStopID: stop.id,
-                                        draggedStopID: $draggedStopID,
-                                        moveAction: { draggedID, targetID in
-                                            viewModel.moveStop(draggedID, to: targetID)
-                                        }
-                                    )
-                                )
                             }
                         }
-                        .background(Color(.secondarySystemBackground).opacity(0.62), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
@@ -1280,10 +1373,6 @@ private struct PlanSheet: View {
                 .frame(maxWidth: .infinity, alignment: .top)
             }
             .contentShape(Rectangle())
-            .onDrop(of: [UTType.text], isTargeted: nil) { _ in
-                clearRouteInteraction()
-                return true
-            }
             .frame(maxHeight: .infinity)
         } else {
             let nextStop = viewModel.nextNavigationStop()
@@ -1314,6 +1403,10 @@ private struct PlanSheet: View {
             return "Completed trip · \(viewModel.visitedStopIDs.count) of \(viewModel.stops.count) stops completed"
         }
 
+        if hasCompletedAllStops {
+            return "Trip complete"
+        }
+
         let inProgressCount = viewModel.stops.filter { $0.progressState == .inProgress }.count
         if inProgressCount > 0 {
             return "\(viewModel.visitedStopIDs.count) completed · \(inProgressCount) in progress"
@@ -1330,7 +1423,6 @@ private struct PlanSheet: View {
     }
 
     private func clearRouteInteraction() {
-        draggedStopID = nil
         viewModel.selectedStopID = nil
     }
 
@@ -1351,35 +1443,13 @@ private struct PlanSheet: View {
     }
 }
 
-private struct StopReorderDropDelegate: DropDelegate {
-    let targetStopID: UUID
-    @Binding var draggedStopID: UUID?
-    let moveAction: (UUID, UUID) -> Void
-
-    func dropEntered(info: DropInfo) {
-        guard let draggedStopID, draggedStopID != targetStopID else { return }
-        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-            moveAction(draggedStopID, targetStopID)
-        }
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        draggedStopID = nil
-        return true
-    }
-}
-
 private struct RouteCountBadge: View {
     let count: Int
 
     var body: some View {
         Text("\(count) \(count == 1 ? "stop" : "stops")")
             .font(.caption2.weight(.bold))
-            .foregroundStyle(count == 0 ? Color.secondary : Color.blue)
+            .foregroundStyle(count == 0 ? Color.secondary : Color(.systemBlue))
             .frame(minHeight: 20)
             .padding(.horizontal, 8)
             .background(Color(.secondarySystemBackground), in: Capsule())
@@ -1396,7 +1466,7 @@ private struct RoutePlanStatusBadge: View {
             .foregroundStyle(Color(.systemBlue))
             .padding(.horizontal, 8)
             .frame(minHeight: 20)
-            .background(Color(.systemBlue).opacity(0.1), in: Capsule())
+            .background(Color(.systemBlue).opacity(0.10), in: Capsule())
     }
 }
 
@@ -1407,9 +1477,12 @@ private struct OptimizeRouteButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label(isOptimized ? "Optimized" : "Optimize Route", systemImage: isOptimized ? "checkmark.circle.fill" : "arrow.triangle.branch")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 40)
+            Label(
+                isOptimized ? "Optimized" : "Optimize Route",
+                systemImage: isOptimized ? "checkmark.circle.fill" : "arrow.triangle.branch"
+            )
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 40)
         }
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.capsule)
@@ -1418,6 +1491,73 @@ private struct OptimizeRouteButton: View {
         .controlSize(.regular)
         .disabled(!isEnabled)
         .accessibilityLabel(isOptimized ? "Route optimized. Change optimization" : "Optimize route")
+    }
+}
+
+private struct TripCompletionBanner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let stopCount: Int
+    @State private var isAnimated = false
+
+    var body: some View {
+        HStack(spacing: 13) {
+            ZStack {
+                Circle()
+                    .fill(Color(.systemGreen).opacity(0.16))
+                    .frame(width: 42, height: 42)
+
+                Image(systemName: "checkmark")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Color(.systemGreen))
+                    .scaleEffect(isAnimated || reduceMotion ? 1 : 0.45)
+                    .opacity(isAnimated || reduceMotion ? 1 : 0)
+                    .animation(
+                        reduceMotion ? nil : .spring(response: 0.78, dampingFraction: 0.76),
+                        value: isAnimated
+                    )
+
+                Image(systemName: "sparkles")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(.systemYellow))
+                    .offset(x: 15, y: -15)
+                    .scaleEffect(isAnimated || reduceMotion ? 1 : 0.4)
+                    .opacity(isAnimated || reduceMotion ? 1 : 0)
+                    .animation(
+                        reduceMotion ? nil : .easeOut(duration: 0.55).delay(0.28),
+                        value: isAnimated
+                    )
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Trip complete")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.primary)
+
+                Text("All \(stopCount) \(stopCount == 1 ? "stop" : "stops") completed")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemGreen).opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color(.systemGreen).opacity(0.22), lineWidth: 1)
+        }
+        .accessibilityElement(children: .combine)
+        .opacity(isAnimated || reduceMotion ? 1 : 0)
+        .offset(y: isAnimated || reduceMotion ? 0 : 5)
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.7),
+            value: isAnimated
+        )
+        .onAppear {
+            isAnimated = true
+        }
     }
 }
 
@@ -1809,7 +1949,7 @@ private struct StopRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(Color(.secondarySystemBackground))
+        .background(Color(.systemBackground))
         .overlay(alignment: .leading) {
             if isSelected || isActiveNavigationStop {
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -2100,7 +2240,7 @@ private struct EmptyPlanPrompt: View {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "magnifyingglass.circle.fill")
                         .font(.title2)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color(.systemBlue))
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Start with a place search")
@@ -2139,7 +2279,7 @@ private struct AddingStopRow: View {
             Spacer()
         }
         .padding(13)
-        .background(.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color(.systemBlue).opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -2158,10 +2298,10 @@ private struct CompactStopPreview: View {
                 HStack(spacing: 12) {
                     ZStack {
                         Circle()
-                            .fill(.blue.opacity(0.14))
+                            .fill(Color(.systemBlue).opacity(0.14))
                         Image(systemName: isAdding ? "clock" : "location.north.circle.fill")
                             .font(.headline)
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(Color(.systemBlue))
                     }
                     .frame(width: 38, height: 38)
 
@@ -2179,7 +2319,7 @@ private struct CompactStopPreview: View {
 
                     Text(count == 1 ? "View" : "View all")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color(.systemBlue))
                 }
             }
             .buttonStyle(.plain)
@@ -2342,39 +2482,71 @@ private struct RoutePlannerSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Picker("Optimize by", selection: $mode) {
-                        ForEach(RoutePlanningMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Set how Plotly arranges the stops in this route.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
-                } footer: {
-                    Text(mode.description)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .textCase(nil)
-                }
+                    .padding(.top, 12)
 
-                Section("Start") {
-                    StopPickerRow(
-                        title: "Starting point",
-                        placeholder: defaultStartTitle,
-                        stops: viewModel.stops,
-                        selection: $fixedStartStopID
-                    )
-                }
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(RoutePlanningMode.allCases.filter { $0 != .manual }) { option in
+                            RoutePlanningOptionCard(
+                                mode: option,
+                                isSelected: mode == option,
+                                action: { mode = option }
+                            )
+                        }
 
-                Section("End") {
-                    StopPickerRow(
-                        title: "Final stop",
-                        placeholder: "No fixed end",
-                        stops: viewModel.stops.filter { $0.id != fixedStartStopID },
-                        selection: $fixedEndStopID
-                    )
+                        RoutePlanningOptionCard(
+                            mode: .manual,
+                            isSelected: mode == .manual,
+                            action: { mode = .manual }
+                        )
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Optionally choose where your route starts and ends.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        VStack(spacing: 0) {
+                            RouteEndpointMenu(
+                                title: "Start from",
+                                defaultTitle: defaultStartTitle,
+                                stops: viewModel.stops,
+                                selection: $fixedStartStopID
+                            )
+
+                            Divider()
+                                .padding(.leading, 14)
+
+                            RouteEndpointMenu(
+                                title: "Finish at",
+                                defaultTitle: "No fixed end",
+                                stops: viewModel.stops.filter { $0.id != fixedStartStopID },
+                                selection: $fixedEndStopID
+                            )
+                        }
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+
+                    Label {
+                        Text("Order suggestions use straight-line distance. They do not calculate driving distance, traffic, or travel time.")
+                    } icon: {
+                        Image(systemName: "info.circle")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
             }
-            .navigationTitle("Plan Route")
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Optimize Route")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -2391,6 +2563,7 @@ private struct RoutePlannerSheet: View {
                         )
                         dismiss()
                     }
+                    .fontWeight(.semibold)
                     .disabled(viewModel.stops.count < 2)
                 }
             }
@@ -2400,10 +2573,136 @@ private struct RoutePlannerSheet: View {
                 }
             }
         }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .tint(Color(.systemBlue))
     }
 
     private var defaultStartTitle: String {
         viewModel.userCoordinate == nil ? "First stop" : "Current location"
+    }
+}
+
+private struct RoutePlanningOptionCard: View {
+    let mode: RoutePlanningMode
+    let isSelected: Bool
+    let action: () -> Void
+
+    private var title: String {
+        mode == .manual ? "Keep current order" : mode.title
+    }
+
+    private var detail: String {
+        switch mode {
+        case .manual:
+            return "Leave stops in the order shown in your itinerary."
+        case .shortest:
+            return "Visit the nearest next stop at each step."
+        case .farthestFirst:
+            return "Start with the farthest stop, then visit the nearest next."
+        }
+    }
+
+    private var symbol: String {
+        switch mode {
+        case .manual: return "list.number"
+        case .shortest: return "location.north.circle"
+        case .farthestFirst: return "arrow.up.right.circle"
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(isSelected ? Color(.systemBlue) : .secondary)
+                    .frame(width: 38, height: 38)
+                    .background(
+                        isSelected ? Color(.systemBlue).opacity(0.10) : Color(.tertiarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    )
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 4)
+
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? Color(.systemBlue) : Color(.tertiaryLabel))
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isSelected ? Color(.systemBlue).opacity(0.10) : Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? Color(.systemBlue).opacity(0.5) : Color(.separator).opacity(0.25),
+                        lineWidth: 1
+                    )
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct RouteEndpointMenu: View {
+    let title: String
+    let defaultTitle: String
+    let stops: [PlanStopSnapshot]
+    @Binding var selection: UUID?
+
+    private var selectedTitle: String {
+        stops.first(where: { $0.id == selection })?.name ?? defaultTitle
+    }
+
+    var body: some View {
+        Menu {
+            Button(defaultTitle) {
+                selection = nil
+            }
+
+            ForEach(stops) { stop in
+                Button(stop.name) {
+                    selection = stop.id
+                }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(selectedTitle)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color(.systemBlue))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(selectedTitle)")
     }
 }
 
@@ -2460,22 +2759,6 @@ private struct RouteEditorSheet: View {
     }
 }
 
-private struct StopPickerRow: View {
-    let title: String
-    let placeholder: String
-    let stops: [PlanStopSnapshot]
-    @Binding var selection: UUID?
-
-    var body: some View {
-        Picker(title, selection: $selection) {
-            Text(placeholder).tag(UUID?.none)
-            ForEach(stops) { stop in
-                Text(stop.name).tag(UUID?.some(stop.id))
-            }
-        }
-    }
-}
-
 private struct NoteEditorSheet: View {
     let stop: PlanStopSnapshot
     @Binding var note: String
@@ -2493,11 +2776,25 @@ private struct NoteEditorSheet: View {
                         .foregroundStyle(.secondary)
                 }
 
-                TextEditor(text: $note)
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $note)
+                        .scrollContentBackground(.hidden)
+                        .accessibilityLabel("Stop note")
+                        .accessibilityHint("Add details or reminders about this stop.")
+                        .accessibilityIdentifier("stop-note-editor")
+
+                    if note.isEmpty {
+                        Text("Add a note about this stop…")
+                            .foregroundStyle(.tertiary)
+                            .padding(.leading, 12)
+                            .padding(.top, 14)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                     .frame(minHeight: 180)
                     .padding(8)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-                    .accessibilityIdentifier("stop-note-editor")
 
                 Spacer()
             }
