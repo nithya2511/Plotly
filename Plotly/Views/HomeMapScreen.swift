@@ -111,9 +111,9 @@ struct HomeMapScreen: View {
     @State private var isMainMenuPresented = false
     @State private var isRoutePlannerPresented = false
     @State private var isRouteEditorPresented = false
-    @State private var isAddressImportPresented = false
     @State private var keyboardHeight: CGFloat = 0
     @State private var routeOverviewRequest: UUID?
+    @State private var isArrivalPromptPresented = false
 
     init(
         viewModel: HomeMapViewModel,
@@ -249,10 +249,6 @@ struct HomeMapScreen: View {
                     viewModel: viewModel,
                     account: account,
                     onSignOut: onSignOut,
-                    onImportAddresses: {
-                        dismissKeyboard()
-                        isAddressImportPresented = true
-                    },
                     isPresented: $isMainMenuPresented
                 )
                 .transition(.move(edge: .leading).combined(with: .opacity))
@@ -278,11 +274,12 @@ struct HomeMapScreen: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                viewModel.completeActiveNavigationStopOnReturn()
+                viewModel.resumeFromForeground()
             } else {
                 viewModel.suspendForBackground()
             }
         }
+        .modifier(ArrivalConfirmationModifier(viewModel: viewModel, isPresented: $isArrivalPromptPresented))
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
             updateKeyboardHeight(from: notification)
         }
@@ -299,9 +296,6 @@ struct HomeMapScreen: View {
         }
         .sheet(isPresented: $isRouteEditorPresented) {
             RouteEditorSheet(viewModel: viewModel)
-        }
-        .sheet(isPresented: $isAddressImportPresented) {
-            AddressImportSheet(viewModel: viewModel)
         }
     }
 
@@ -473,7 +467,6 @@ private struct MainMenuDrawer: View {
     @ObservedObject var viewModel: HomeMapViewModel
     let account: UserAccountSnapshot
     let onSignOut: () -> Void
-    let onImportAddresses: () -> Void
     @Binding var isPresented: Bool
     @State private var isNewRouteConfirmationPresented = false
 
@@ -515,10 +508,10 @@ private struct MainMenuDrawer: View {
                     }
 
                     Section {
-                        DrawerRouteGroupLabel("Recent route")
+                        DrawerRouteGroupLabel("Recent routes")
 
                         if !viewModel.recentPlans.isEmpty {
-                            ForEach(viewModel.recentPlans.prefix(1)) { plan in
+                            ForEach(viewModel.recentPlans) { plan in
                                 Button {
                                     viewModel.selectRecentPlan(plan)
                                     close()
@@ -534,7 +527,7 @@ private struct MainMenuDrawer: View {
                             }
                         } else {
                             DrawerEmptyStateRow(
-                                title: "No recent route",
+                                title: "No recent routes",
                                 subtitle: "Routes you create will appear here.",
                                 systemImage: "clock"
                             )
@@ -586,17 +579,6 @@ private struct MainMenuDrawer: View {
                             .textCase(nil)
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
-                    }
-
-                    Section {
-                        Button {
-                            close()
-                            onImportAddresses()
-                        } label: {
-                            Label("Import addresses", systemImage: "list.bullet.rectangle")
-                        }
-                    } header: {
-                        DrawerSectionHeader("Import")
                     }
 
                     Section {
@@ -798,12 +780,17 @@ private struct RouteDrawerRow: View {
 
             Spacer()
 
-            if plan.id == currentPlanID {
+            if plan.isCompleted {
+                Text("Completed")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            } else if plan.id == currentPlanID {
                 Text("Current")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
         }
+        .opacity(plan.isCompleted ? 0.62 : 1)
     }
 }
 
@@ -1129,7 +1116,7 @@ private struct PlanSheet: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 38, height: 38)
-                .background(.blue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(viewModel.isPlanCompleted ? Color(.systemGray) : .blue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 if isEditingRouteTitle {
@@ -1149,7 +1136,7 @@ private struct PlanSheet: View {
                         HStack(spacing: 5) {
                             Text(viewModel.planTitle)
                                 .font(.headline.weight(.semibold))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(viewModel.isPlanCompleted ? Color.secondary : Color.primary)
                                 .lineLimit(1)
 
                             Image(systemName: "pencil")
@@ -1178,6 +1165,19 @@ private struct PlanSheet: View {
             .buttonStyle(.bordered)
             .tint(viewModel.isPlanFavorite ? .blue : .primary)
             .accessibilityLabel(viewModel.isPlanFavorite ? "Remove route bookmark" : "Bookmark route")
+
+            Menu {
+                if viewModel.isPlanCompleted {
+                    Button("Reopen trip", systemImage: "arrow.uturn.backward", action: viewModel.reopenRoute)
+                } else {
+                    Button("Mark trip complete", systemImage: "checkmark.circle", action: viewModel.completeRoute)
+                        .disabled(viewModel.stops.isEmpty)
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.headline)
+            }
+            .accessibilityLabel("Trip actions")
         }
         .padding(.horizontal, 16)
         .contentShape(Rectangle())
@@ -1245,6 +1245,7 @@ private struct PlanSheet: View {
                                     isVisited: viewModel.visitedStopIDs.contains(stop.id),
                                     isNextNavigationStop: viewModel.nextNavigationStop()?.id == stop.id,
                                     isActiveNavigationStop: viewModel.activeNavigationStopID == stop.id,
+                                    isRouteCompleted: viewModel.isPlanCompleted,
                                     showsSeparator: index < viewModel.stops.count - 1,
                                     onSelect: { viewModel.selectedStopID = stop.id },
                                     onGoNext: viewModel.goToNextNavigationStop,
@@ -1252,6 +1253,7 @@ private struct PlanSheet: View {
                                     onEditNote: { viewModel.startEditingNote(for: stop) },
                                     onMarkCompleted: { viewModel.markStopCompleted(stop) },
                                     onMarkIncomplete: { viewModel.markStopIncomplete(stop) },
+                                    onMarkNotStarted: { viewModel.markStopNotStarted(stop) },
                                     onDelete: { viewModel.deleteStop(stop) }
                                 )
                                 .onDrag {
@@ -1306,6 +1308,15 @@ private struct PlanSheet: View {
     private var statusText: String {
         if let pendingStopName = viewModel.pendingStopName {
             return "Adding \(pendingStopName)"
+        }
+
+        if viewModel.isPlanCompleted {
+            return "Completed trip · \(viewModel.visitedStopIDs.count) of \(viewModel.stops.count) stops completed"
+        }
+
+        let inProgressCount = viewModel.stops.filter { $0.progressState == .inProgress }.count
+        if inProgressCount > 0 {
+            return "\(viewModel.visitedStopIDs.count) completed · \(inProgressCount) in progress"
         }
 
         switch viewModel.stops.count {
@@ -1538,6 +1549,10 @@ private struct RouteNavigationControl: View {
     }
 
     private var title: String {
+        if viewModel.isPlanCompleted {
+            return "Trip completed"
+        }
+
         if viewModel.isNavigatingRoute, let activeStop {
             return "Navigating to \(activeStop.name)"
         }
@@ -1546,23 +1561,27 @@ private struct RouteNavigationControl: View {
             return "Start from \(nextStop.name)"
         }
 
-        return "Route complete"
+        return "All stops visited"
     }
 
     private var subtitle: String {
-        if viewModel.isNavigatingRoute {
-            return "\(viewModel.visitedStopIDs.count) visited"
+        if viewModel.isPlanCompleted {
+            return "\(viewModel.visitedStopIDs.count) of \(viewModel.stops.count) stops completed"
         }
 
-        if viewModel.nextNavigationStop() == nil {
+        if viewModel.isNavigatingRoute {
             return "\(viewModel.visitedStopIDs.count) completed"
         }
 
-        return "Apple Maps will use your current location"
+        if viewModel.nextNavigationStop() == nil {
+            return "All \(viewModel.visitedStopIDs.count) stops completed"
+        }
+
+        return "Your navigation app will use your current location"
     }
 
     private var nextButtonTitle: String {
-        isFinalStop ? "Finish" : "Next"
+        "Complete leg"
     }
 
     private var navigationBackground: Color {
@@ -1651,6 +1670,7 @@ private struct StopRow: View {
     let isVisited: Bool
     let isNextNavigationStop: Bool
     let isActiveNavigationStop: Bool
+    let isRouteCompleted: Bool
     let showsSeparator: Bool
     let onSelect: () -> Void
     let onGoNext: () -> Void
@@ -1658,6 +1678,7 @@ private struct StopRow: View {
     let onEditNote: () -> Void
     let onMarkCompleted: () -> Void
     let onMarkIncomplete: () -> Void
+    let onMarkNotStarted: () -> Void
     let onDelete: () -> Void
     @GestureState private var swipeTranslation: CGFloat = 0
     @State private var swipeOffset: CGFloat = 0
@@ -1755,15 +1776,21 @@ private struct StopRow: View {
                 }
 
                 Menu {
-                    Section("Navigation") {
-                        Button(isVisited ? "Go again" : "Go to stop", systemImage: "location.north.line", action: onGoToStop)
-                    }
+                    if !isRouteCompleted {
+                        Section("Navigation") {
+                            Button(navigationActionTitle, systemImage: "location.north.line", action: onGoToStop)
+                        }
 
-                    Section("Progress") {
-                        if isVisited {
-                            Button("Mark as yet to travel", systemImage: "circle", action: onMarkIncomplete)
-                        } else {
-                            Button("Mark as traversed", systemImage: "checkmark.circle", action: onMarkCompleted)
+                        Section("Progress") {
+                            if stop.progressState != .completed {
+                                Button("Mark completed", systemImage: "checkmark.circle", action: onMarkCompleted)
+                            }
+                            if stop.progressState != .inProgress {
+                                Button("Mark in progress", systemImage: "location.circle", action: onMarkIncomplete)
+                            }
+                            if stop.progressState != .notStarted {
+                                Button("Mark not started", systemImage: "circle", action: onMarkNotStarted)
+                            }
                         }
                     }
 
@@ -1923,11 +1950,15 @@ private struct StopRow: View {
 
     private var roleText: String {
         if isActiveNavigationStop {
-            return "In Maps"
+            return "In navigation"
         }
 
-        if isVisited {
-            return "Traversed"
+        if stop.progressState == .completed {
+            return "Completed"
+        }
+
+        if stop.progressState == .inProgress {
+            return "In progress"
         }
 
         if isNextNavigationStop {
@@ -1939,6 +1970,14 @@ private struct StopRow: View {
         }
 
         return role.label
+    }
+
+    private var navigationActionTitle: String {
+        switch stop.progressState {
+        case .notStarted: return "Go to stop"
+        case .inProgress: return "Resume navigation"
+        case .completed: return "Go again"
+        }
     }
 
     private var roleLabelColor: Color {
@@ -2505,6 +2544,32 @@ private struct ErrorBanner: View {
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isModal)
+    }
+}
+
+private struct ArrivalConfirmationModifier: ViewModifier {
+    @ObservedObject var viewModel: HomeMapViewModel
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: viewModel.arrivalConfirmationStop) { _, stop in
+                isPresented = stop != nil
+            }
+            .alert(
+                "Have you completed this stop?",
+                isPresented: $isPresented,
+                presenting: viewModel.arrivalConfirmationStop
+            ) { _ in
+                Button("Complete leg") {
+                    viewModel.confirmArrivalForActiveStop()
+                }
+                Button("Still in progress", role: .cancel) {
+                    viewModel.keepActiveStopInProgress()
+                }
+            } message: { stop in
+                Text("You're within 200 m of \(stop.name). Confirm before continuing to the next leg.")
+            }
     }
 }
 

@@ -34,6 +34,10 @@ struct PlanSnapshot: Identifiable, Equatable {
     let stops: [PlanStopSnapshot]
     let isCurrent: Bool
     let updatedAt: Date
+    let completedAt: Date?
+    let activeNavigationStopID: UUID?
+
+    var isCompleted: Bool { completedAt != nil }
 
     init(
         id: UUID,
@@ -41,7 +45,9 @@ struct PlanSnapshot: Identifiable, Equatable {
         isFavorite: Bool,
         stops: [PlanStopSnapshot],
         isCurrent: Bool = false,
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        completedAt: Date? = nil,
+        activeNavigationStopID: UUID? = nil
     ) {
         self.id = id
         self.title = title
@@ -49,6 +55,22 @@ struct PlanSnapshot: Identifiable, Equatable {
         self.stops = stops
         self.isCurrent = isCurrent
         self.updatedAt = updatedAt
+        self.completedAt = completedAt
+        self.activeNavigationStopID = activeNavigationStopID
+    }
+}
+
+enum StopProgressState: String, CaseIterable {
+    case notStarted
+    case inProgress
+    case completed
+
+    var title: String {
+        switch self {
+        case .notStarted: return "Not started"
+        case .inProgress: return "In progress"
+        case .completed: return "Completed"
+        }
     }
 }
 
@@ -61,7 +83,9 @@ struct PlanStopSnapshot: Identifiable, Equatable {
     let longitude: Double
     let note: String
     let sortIndex: Int
-    let isCompleted: Bool
+    let progressState: StopProgressState
+
+    var isCompleted: Bool { progressState == .completed }
 
     init(
         id: UUID,
@@ -72,7 +96,8 @@ struct PlanStopSnapshot: Identifiable, Equatable {
         longitude: Double,
         note: String,
         sortIndex: Int,
-        isCompleted: Bool = false
+        isCompleted: Bool = false,
+        progressState: StopProgressState? = nil
     ) {
         self.id = id
         self.placeID = placeID
@@ -82,7 +107,7 @@ struct PlanStopSnapshot: Identifiable, Equatable {
         self.longitude = longitude
         self.note = note
         self.sortIndex = sortIndex
-        self.isCompleted = isCompleted
+        self.progressState = progressState ?? (isCompleted ? .completed : .notStarted)
     }
 
     var coordinate: CLLocationCoordinate2D {

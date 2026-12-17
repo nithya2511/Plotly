@@ -3,14 +3,14 @@ import Foundation
 
 @MainActor
 protocol LocationService {
-    func requestCurrentLocation() async -> CLLocationCoordinate2D?
+    func requestCurrentLocation() async -> CLLocation?
     func cancelCurrentRequest()
 }
 
 @MainActor
 final class CoreLocationService: NSObject, LocationService, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
-    private var continuation: CheckedContinuation<CLLocationCoordinate2D?, Never>?
+    private var continuation: CheckedContinuation<CLLocation?, Never>?
 
     override init() {
         super.init()
@@ -18,7 +18,7 @@ final class CoreLocationService: NSObject, LocationService, CLLocationManagerDel
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
     }
 
-    func requestCurrentLocation() async -> CLLocationCoordinate2D? {
+    func requestCurrentLocation() async -> CLLocation? {
         return await withCheckedContinuation { continuation in
             self.continuation?.resume(returning: nil)
             self.continuation = continuation
@@ -58,7 +58,7 @@ final class CoreLocationService: NSObject, LocationService, CLLocationManagerDel
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
-            finish(with: locations.last?.coordinate)
+            finish(with: locations.last)
         }
     }
 
@@ -68,8 +68,8 @@ final class CoreLocationService: NSObject, LocationService, CLLocationManagerDel
         }
     }
 
-    private func finish(with coordinate: CLLocationCoordinate2D?) {
-        continuation?.resume(returning: coordinate)
+    private func finish(with location: CLLocation?) {
+        continuation?.resume(returning: location)
         continuation = nil
     }
 }

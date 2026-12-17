@@ -1018,7 +1018,7 @@ final class PlotlyTests: XCTestCase {
         XCTAssertFalse(viewModel.recentPlans.contains { $0.title == "Temporary Route" })
     }
 
-    func testViewModelCompletesActiveStopOnReturnAndWaitsForNextGoAction() throws {
+    func testViewModelRequiresExplicitCompletionAfterNavigationReturn() throws {
         let first = makeStop(placeID: "first", name: "First", sortIndex: 0)
         let second = makeStop(placeID: "second", name: "Second", sortIndex: 1)
         let third = makeStop(placeID: "third", name: "Third", sortIndex: 2)
@@ -1047,23 +1047,27 @@ final class PlotlyTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedStopID, first.id)
         XCTAssertEqual(navigationService.openedStopIDs, [first.id])
 
-        viewModel.completeActiveNavigationStopOnReturn()
+        viewModel.resumeFromForeground()
 
-        XCTAssertTrue(viewModel.visitedStopIDs.contains(first.id))
-        XCTAssertNil(viewModel.activeNavigationStopID)
-        XCTAssertEqual(viewModel.nextNavigationStop()?.id, second.id)
-        XCTAssertEqual(viewModel.selectedStopID, second.id)
+        XCTAssertFalse(viewModel.visitedStopIDs.contains(first.id))
+        XCTAssertEqual(viewModel.stops.first?.progressState, .inProgress)
+        XCTAssertEqual(viewModel.activeNavigationStopID, first.id)
+        XCTAssertEqual(viewModel.nextNavigationStop()?.id, first.id)
         XCTAssertEqual(navigationService.openedStopIDs, [first.id])
+
+        viewModel.markStopCompleted(first)
+        XCTAssertTrue(viewModel.visitedStopIDs.contains(first.id))
+        XCTAssertEqual(viewModel.nextNavigationStop()?.id, second.id)
 
         viewModel.goToStop(second)
         XCTAssertEqual(viewModel.activeNavigationStopID, second.id)
         XCTAssertEqual(navigationService.openedStopIDs, [first.id, second.id])
 
-        viewModel.completeActiveNavigationStopOnReturn()
+        viewModel.markStopCompleted(second)
         XCTAssertEqual(viewModel.nextNavigationStop()?.id, third.id)
 
         viewModel.goToStop(third)
-        viewModel.completeActiveNavigationStopOnReturn()
+        viewModel.markStopCompleted(third)
 
         XCTAssertFalse(viewModel.isNavigatingRoute)
         XCTAssertNil(viewModel.activeNavigationStopID)
@@ -1095,6 +1099,7 @@ final class PlotlyTests: XCTestCase {
         viewModel.markStopIncomplete(stop)
 
         XCTAssertTrue(viewModel.visitedStopIDs.isEmpty)
+        XCTAssertEqual(viewModel.stops.first?.progressState, .inProgress)
     }
 
     func testViewModelMarkingStopCompletedSuggestsNextStopWithoutOpeningMaps() throws {
@@ -1121,7 +1126,7 @@ final class PlotlyTests: XCTestCase {
         viewModel.markStopCompleted(first)
 
         XCTAssertEqual(viewModel.visitedStopIDs, [first.id])
-        XCTAssertTrue(viewModel.isNavigatingRoute)
+        XCTAssertFalse(viewModel.isNavigatingRoute)
         XCTAssertNil(viewModel.activeNavigationStopID)
         XCTAssertEqual(viewModel.nextNavigationStop()?.id, second.id)
         XCTAssertEqual(viewModel.selectedStopID, second.id)
@@ -1188,7 +1193,7 @@ final class PlotlyTests: XCTestCase {
         XCTAssertEqual(navigationService.openedStopIDs, [third.id])
     }
 
-    func testViewModelGoAgainResetsSelectedStopAndStopsBelow() throws {
+    func testViewModelGoAgainPreservesOtherCompletedStops() throws {
         let first = makeStop(placeID: "first", name: "First", sortIndex: 0)
         let second = makeStop(placeID: "second", name: "Second", sortIndex: 1)
         let third = makeStop(placeID: "third", name: "Third", sortIndex: 2)
@@ -1216,7 +1221,8 @@ final class PlotlyTests: XCTestCase {
 
         viewModel.goToStop(second)
 
-        XCTAssertEqual(viewModel.visitedStopIDs, [first.id])
+        XCTAssertEqual(viewModel.visitedStopIDs, [first.id, third.id])
+        XCTAssertEqual(viewModel.stops[1].progressState, .inProgress)
         XCTAssertEqual(viewModel.activeNavigationStopID, second.id)
         XCTAssertEqual(viewModel.selectedStopID, second.id)
         XCTAssertEqual(navigationService.openedStopIDs, [second.id])
@@ -1390,7 +1396,9 @@ private final class MockPlanRepository: PlanRepository {
                 isFavorite: recent.isFavorite,
                 stops: recent.stops,
                 isCurrent: recent.id == plan.id,
-                updatedAt: recent.updatedAt
+                updatedAt: recent.updatedAt,
+                completedAt: recent.completedAt,
+                activeNavigationStopID: recent.activeNavigationStopID
             )
         }
     }
@@ -1432,7 +1440,15 @@ private final class MockPlanRepository: PlanRepository {
                 note: "",
                 sortIndex: plan.stops.count
             )
-            plan = PlanSnapshot(id: plan.id, title: plan.title, isFavorite: plan.isFavorite, stops: plan.stops + [stop])
+            plan = PlanSnapshot(
+                id: plan.id,
+                title: plan.title,
+                isFavorite: plan.isFavorite,
+                stops: plan.stops + [stop],
+                isCurrent: plan.isCurrent,
+                completedAt: nil,
+                activeNavigationStopID: plan.activeNavigationStopID
+            )
         }
         return plan
     }
@@ -1443,7 +1459,36 @@ private final class MockPlanRepository: PlanRepository {
             id: plan.id,
             title: trimmedTitle.isEmpty ? "Today's Route" : trimmedTitle,
             isFavorite: isFavorite,
-            stops: plan.stops
+            stops: plan.stops,
+            isCurrent: plan.isCurrent,
+            completedAt: plan.completedAt,
+            activeNavigationStopID: plan.activeNavigationStopID
+        )
+        return plan
+    }
+
+    func updatePlanCompletion(isCompleted: Bool) throws -> PlanSnapshot {
+        plan = PlanSnapshot(
+            id: plan.id,
+            title: plan.title,
+            isFavorite: plan.isFavorite,
+            stops: plan.stops,
+            isCurrent: plan.isCurrent,
+            completedAt: isCompleted ? Date() : nil,
+            activeNavigationStopID: isCompleted ? nil : plan.activeNavigationStopID
+        )
+        return plan
+    }
+
+    func updateActiveNavigationStop(id: UUID?) throws -> PlanSnapshot {
+        plan = PlanSnapshot(
+            id: plan.id,
+            title: plan.title,
+            isFavorite: plan.isFavorite,
+            stops: plan.stops,
+            isCurrent: plan.isCurrent,
+            completedAt: plan.completedAt,
+            activeNavigationStopID: id
         )
         return plan
     }
@@ -1460,14 +1505,26 @@ private final class MockPlanRepository: PlanRepository {
                 longitude: stop.longitude,
                 note: note,
                 sortIndex: stop.sortIndex,
-                isCompleted: stop.isCompleted
+                progressState: stop.progressState
             )
         }
-        plan = PlanSnapshot(id: plan.id, title: plan.title, isFavorite: plan.isFavorite, stops: updatedStops)
+        plan = PlanSnapshot(
+            id: plan.id,
+            title: plan.title,
+            isFavorite: plan.isFavorite,
+            stops: updatedStops,
+            isCurrent: plan.isCurrent,
+            completedAt: plan.completedAt,
+            activeNavigationStopID: plan.activeNavigationStopID
+        )
         return plan
     }
 
     func updateStopCompletion(id: UUID, isCompleted: Bool) throws -> PlanSnapshot {
+        try updateStopProgress(id: id, state: isCompleted ? .completed : .notStarted)
+    }
+
+    func updateStopProgress(id: UUID, state: StopProgressState) throws -> PlanSnapshot {
         let updatedStops = plan.stops.map { stop in
             guard stop.id == id else { return stop }
             return PlanStopSnapshot(
@@ -1479,10 +1536,18 @@ private final class MockPlanRepository: PlanRepository {
                 longitude: stop.longitude,
                 note: stop.note,
                 sortIndex: stop.sortIndex,
-                isCompleted: isCompleted
+                progressState: state
             )
         }
-        plan = PlanSnapshot(id: plan.id, title: plan.title, isFavorite: plan.isFavorite, stops: updatedStops)
+        plan = PlanSnapshot(
+            id: plan.id,
+            title: plan.title,
+            isFavorite: plan.isFavorite,
+            stops: updatedStops,
+            isCurrent: plan.isCurrent,
+            completedAt: plan.completedAt,
+            activeNavigationStopID: state == .completed && plan.activeNavigationStopID == id ? nil : plan.activeNavigationStopID
+        )
         return plan
     }
 
@@ -1491,7 +1556,10 @@ private final class MockPlanRepository: PlanRepository {
             id: plan.id,
             title: plan.title,
             isFavorite: plan.isFavorite,
-            stops: plan.stops.filter { $0.id != id }
+            stops: plan.stops.filter { $0.id != id },
+            isCurrent: plan.isCurrent,
+            completedAt: plan.completedAt,
+            activeNavigationStopID: plan.activeNavigationStopID == id ? nil : plan.activeNavigationStopID
         )
         return plan
     }
@@ -1514,10 +1582,10 @@ private final class MockPlanRepository: PlanRepository {
                 longitude: stop.longitude,
                 note: stop.note,
                 sortIndex: index,
-                isCompleted: stop.isCompleted
+                progressState: stop.progressState
             )
         }
-        plan = PlanSnapshot(id: plan.id, title: plan.title, isFavorite: plan.isFavorite, stops: reindexedStops)
+        plan = PlanSnapshot(id: plan.id, title: plan.title, isFavorite: plan.isFavorite, stops: reindexedStops, isCurrent: plan.isCurrent, completedAt: plan.completedAt, activeNavigationStopID: plan.activeNavigationStopID)
         return plan
     }
 
@@ -1538,10 +1606,10 @@ private final class MockPlanRepository: PlanRepository {
                 longitude: stop.longitude,
                 note: stop.note,
                 sortIndex: index,
-                isCompleted: stop.isCompleted
+                progressState: stop.progressState
             )
         }
-        plan = PlanSnapshot(id: plan.id, title: plan.title, isFavorite: plan.isFavorite, stops: reindexedStops)
+        plan = PlanSnapshot(id: plan.id, title: plan.title, isFavorite: plan.isFavorite, stops: reindexedStops, isCurrent: plan.isCurrent, completedAt: plan.completedAt, activeNavigationStopID: plan.activeNavigationStopID)
         return plan
     }
 
@@ -1563,10 +1631,10 @@ private final class MockPlanRepository: PlanRepository {
                 longitude: stop.longitude,
                 note: stop.note,
                 sortIndex: index,
-                isCompleted: stop.isCompleted
+                progressState: stop.progressState
             )
         }
-        plan = PlanSnapshot(id: plan.id, title: plan.title, isFavorite: plan.isFavorite, stops: reindexedStops)
+        plan = PlanSnapshot(id: plan.id, title: plan.title, isFavorite: plan.isFavorite, stops: reindexedStops, isCurrent: plan.isCurrent, completedAt: plan.completedAt, activeNavigationStopID: plan.activeNavigationStopID)
         return plan
     }
 
@@ -1655,7 +1723,7 @@ private final class MockPlaceSearchService: PlaceSearchService {
 
 @MainActor
 private final class MockLocationService: LocationService {
-    func requestCurrentLocation() async -> CLLocationCoordinate2D? {
+    func requestCurrentLocation() async -> CLLocation? {
         nil
     }
 

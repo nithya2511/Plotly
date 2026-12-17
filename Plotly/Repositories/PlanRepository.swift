@@ -11,7 +11,10 @@ protocol PlanRepository {
     func discardCurrentPlanAndCreateNew() throws -> PlanSnapshot
     func addStop(_ place: PlaceDetails) throws -> PlanSnapshot
     func updatePlanDetails(title: String, isFavorite: Bool) throws -> PlanSnapshot
+    func updatePlanCompletion(isCompleted: Bool) throws -> PlanSnapshot
+    func updateActiveNavigationStop(id: UUID?) throws -> PlanSnapshot
     func updateStopNote(id: UUID, note: String) throws -> PlanSnapshot
+    func updateStopProgress(id: UUID, state: StopProgressState) throws -> PlanSnapshot
     func updateStopCompletion(id: UUID, isCompleted: Bool) throws -> PlanSnapshot
     func removeStop(id: UUID) throws -> PlanSnapshot
     func restoreStop(_ stop: PlanStopSnapshot) throws -> PlanSnapshot
@@ -62,7 +65,9 @@ final class SwiftDataPlanRepository: PlanRepository {
                         isFavorite: plan.isFavorite,
                         stops: stops.map(\.snapshot),
                         isCurrent: plan.isCurrent,
-                        updatedAt: plan.updatedAt
+                        updatedAt: plan.updatedAt,
+                        completedAt: plan.completedAt,
+                        activeNavigationStopID: plan.activeNavigationStopID
                     )
                 )
             }
@@ -132,6 +137,7 @@ final class SwiftDataPlanRepository: PlanRepository {
             return try snapshot(for: plan)
         }
 
+        plan.completedAt = nil
         let nextIndex = (stops.map(\.sortIndex).max() ?? -1) + 1
         let stop = PlanStop(
             planID: plan.id,
@@ -158,6 +164,33 @@ final class SwiftDataPlanRepository: PlanRepository {
         return try snapshot(for: plan)
     }
 
+    func updatePlanCompletion(isCompleted: Bool) throws -> PlanSnapshot {
+        let plan = try currentPlan()
+        plan.completedAt = isCompleted ? Date() : nil
+        if isCompleted {
+            plan.activeNavigationStopID = nil
+        }
+        plan.updatedAt = Date()
+        try modelContext.save()
+        return try snapshot(for: plan)
+    }
+
+    func updateActiveNavigationStop(id: UUID?) throws -> PlanSnapshot {
+        let plan = try currentPlan()
+        if let id {
+            guard
+                let activeStop = try stops(for: plan.id).first(where: { $0.id == id }),
+                activeStop.progressState == .inProgress
+            else {
+                return try snapshot(for: plan)
+            }
+        }
+        plan.activeNavigationStopID = id
+        plan.updatedAt = Date()
+        try modelContext.save()
+        return try snapshot(for: plan)
+    }
+
     func updateStopNote(id: UUID, note: String) throws -> PlanSnapshot {
         let plan = try currentPlan()
         guard let stop = try stops(for: plan.id).first(where: { $0.id == id }) else {
@@ -172,12 +205,19 @@ final class SwiftDataPlanRepository: PlanRepository {
     }
 
     func updateStopCompletion(id: UUID, isCompleted: Bool) throws -> PlanSnapshot {
+        try updateStopProgress(id: id, state: isCompleted ? .completed : .notStarted)
+    }
+
+    func updateStopProgress(id: UUID, state: StopProgressState) throws -> PlanSnapshot {
         let plan = try currentPlan()
         guard let stop = try stops(for: plan.id).first(where: { $0.id == id }) else {
             return try snapshot(for: plan)
         }
 
-        stop.isCompleted = isCompleted
+        stop.progressState = state
+        if state == .completed, plan.activeNavigationStopID == id {
+            plan.activeNavigationStopID = nil
+        }
         stop.updatedAt = Date()
         plan.updatedAt = Date()
         try modelContext.save()
@@ -191,6 +231,9 @@ final class SwiftDataPlanRepository: PlanRepository {
             return try snapshot(for: plan)
         }
 
+        if plan.activeNavigationStopID == id {
+            plan.activeNavigationStopID = nil
+        }
         modelContext.delete(stop)
         plan.updatedAt = Date()
         try modelContext.save()
@@ -215,7 +258,7 @@ final class SwiftDataPlanRepository: PlanRepository {
             longitude: stop.longitude,
             note: stop.note,
             sortIndex: stop.sortIndex,
-            isCompleted: stop.isCompleted
+            progressState: stop.progressState
         )
         modelContext.insert(restoredStop)
 
@@ -355,7 +398,9 @@ final class SwiftDataPlanRepository: PlanRepository {
             isFavorite: plan.isFavorite,
             stops: try stops(for: plan.id).map(\.snapshot),
             isCurrent: plan.isCurrent,
-            updatedAt: plan.updatedAt
+            updatedAt: plan.updatedAt,
+            completedAt: plan.completedAt,
+            activeNavigationStopID: plan.activeNavigationStopID
         )
     }
 }

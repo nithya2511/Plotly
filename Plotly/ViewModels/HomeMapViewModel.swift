@@ -30,6 +30,8 @@ final class HomeMapViewModel: ObservableObject {
     @Published private(set) var routePlanningMode: RoutePlanningMode = .manual
     @Published private(set) var isNavigatingRoute = false
     @Published private(set) var activeNavigationStopID: UUID?
+    @Published private(set) var isPlanCompleted = false
+    @Published private(set) var arrivalConfirmationStop: PlanStopSnapshot?
     @Published private(set) var visitedStopIDs: Set<UUID> = []
     @Published private(set) var mapFocusRequest: MapStopFocusRequest?
     @Published private(set) var deletedStopUndo: DeletedStopUndo?
@@ -67,7 +69,7 @@ final class HomeMapViewModel: ObservableObject {
         self.repository = repository
         self.searchService = searchService ?? PlaceSearchServiceFactory.live()
         self.locationService = locationService ?? CoreLocationService()
-        self.navigationService = navigationService ?? AppleMapsRouteNavigationService()
+        self.navigationService = navigationService ?? RouteNavigationServiceFactory.live()
     }
 
     deinit {
@@ -90,11 +92,38 @@ final class HomeMapViewModel: ObservableObject {
             errorMessage = UserFacingErrorMessage.loadRoute
         }
 
+        refreshLocationAndCheckArrival()
+    }
+
+    func resumeFromForeground() {
+        refreshLocationAndCheckArrival()
+    }
+
+    private func refreshLocationAndCheckArrival() {
         locationTask?.cancel()
+        locationService.cancelCurrentRequest()
+        let locationService = locationService
         locationTask = Task {
-            let coordinate = await locationService.requestCurrentLocation()
+            let location = await locationService.requestCurrentLocation()
             guard !Task.isCancelled else { return }
-            userCoordinate = coordinate
+            userCoordinate = location?.coordinate
+            guard
+                let location,
+                location.horizontalAccuracy >= 0,
+                location.horizontalAccuracy <= Self.maximumArrivalAccuracy,
+                Date().timeIntervalSince(location.timestamp) >= 0,
+                Date().timeIntervalSince(location.timestamp) <= Self.maximumLocationAge,
+                !isPlanCompleted,
+                let activeNavigationStopID,
+                let activeStop = stops.first(where: { $0.id == activeNavigationStopID }),
+                activeStop.progressState == .inProgress
+            else {
+                return
+            }
+
+            let destination = CLLocation(latitude: activeStop.latitude, longitude: activeStop.longitude)
+            guard location.distance(from: destination) <= Self.arrivalPromptRadius else { return }
+            arrivalConfirmationStop = activeStop
         }
     }
 
@@ -337,9 +366,11 @@ final class HomeMapViewModel: ObservableObject {
         do {
             apply(try repository.selectPlan(id: plan.id))
             routePlanningMode = .manual
-            resetNavigationProgress()
             refreshBookmarkedPlans()
             refreshRecentPlans()
+            if activeNavigationStopID != nil {
+                refreshLocationAndCheckArrival()
+            }
         } catch {
             errorMessage = UserFacingErrorMessage.openRoute
         }
@@ -486,9 +517,10 @@ final class HomeMapViewModel: ObservableObject {
     }
 
     func startRouteNavigation() {
+        guard !isPlanCompleted else { return }
         guard let nextStop = nextUnvisitedStop() else {
             isNavigatingRoute = false
-            activeNavigationStopID = nil
+            clearPersistedActiveNavigationStop()
             return
         }
 
@@ -501,56 +533,79 @@ final class HomeMapViewModel: ObservableObject {
             return
         }
 
-        do {
-            apply(try repository.updateStopCompletion(id: activeNavigationStopID, isCompleted: true))
-            self.activeNavigationStopID = nil
-            focusNextNavigationStop()
-        } catch {
-            errorMessage = UserFacingErrorMessage.updateProgress
-        }
+        guard let activeStop = stops.first(where: { $0.id == activeNavigationStopID }) else { return }
+        markStopCompleted(activeStop)
     }
 
     func stopRouteNavigation() {
         isNavigatingRoute = false
-        activeNavigationStopID = nil
+        arrivalConfirmationStop = nil
+        clearPersistedActiveNavigationStop()
         selectedStopID = nextUnvisitedStop()?.id
     }
 
     func markStopCompleted(_ stop: PlanStopSnapshot) {
+        guard !isPlanCompleted else { return }
         do {
-            apply(try repository.updateStopCompletion(id: stop.id, isCompleted: true))
+            apply(try repository.updateStopProgress(id: stop.id, state: .completed))
             if activeNavigationStopID == stop.id {
-                activeNavigationStopID = nil
+                apply(try repository.updateActiveNavigationStop(id: nil))
             }
+            arrivalConfirmationStop = nil
             focusNextNavigationStop()
+            refreshRecentPlans()
+            refreshBookmarkedPlans()
         } catch {
             errorMessage = UserFacingErrorMessage.updateProgress
         }
     }
 
     func markStopIncomplete(_ stop: PlanStopSnapshot) {
+        setStopInProgress(stop)
+    }
+
+    func markStopNotStarted(_ stop: PlanStopSnapshot) {
+        guard !isPlanCompleted else { return }
         do {
-            apply(try repository.updateStopCompletion(id: stop.id, isCompleted: false))
+            apply(try repository.updateStopProgress(id: stop.id, state: .notStarted))
             if activeNavigationStopID == stop.id {
-                activeNavigationStopID = nil
+                apply(try repository.updateActiveNavigationStop(id: nil))
                 isNavigatingRoute = false
             }
+            arrivalConfirmationStop = nil
             selectedStopID = stop.id
+            refreshRecentPlans()
         } catch {
             errorMessage = UserFacingErrorMessage.updateProgress
         }
     }
 
     func goToStop(_ stop: PlanStopSnapshot) {
-        resetCompletionFromStopIfNeeded(stop)
+        guard !isPlanCompleted else { return }
+        errorMessage = nil
+        do {
+            apply(try repository.updateStopProgress(id: stop.id, state: .inProgress))
+            apply(try repository.updateActiveNavigationStop(id: stop.id))
+        } catch {
+            errorMessage = UserFacingErrorMessage.updateProgress
+            return
+        }
+
         isNavigatingRoute = true
-        activeNavigationStopID = stop.id
         selectedStopID = stop.id
+        arrivalConfirmationStop = nil
         let didOpenDirections = navigationService.openDirections(to: stop)
         if !didOpenDirections {
-            isNavigatingRoute = nextUnvisitedStop() != nil
-            activeNavigationStopID = nil
-            errorMessage = UserFacingErrorMessage.openDirections
+            do {
+                apply(try repository.updateStopProgress(id: stop.id, state: stop.progressState))
+            } catch {
+                errorMessage = UserFacingErrorMessage.updateProgress
+            }
+            isNavigatingRoute = false
+            clearPersistedActiveNavigationStop()
+            if errorMessage == nil {
+                errorMessage = UserFacingErrorMessage.openDirections
+            }
         }
     }
 
@@ -559,19 +614,49 @@ final class HomeMapViewModel: ObservableObject {
         goToStop(nextStop)
     }
 
-    func completeActiveNavigationStopOnReturn() {
-        guard let activeNavigationStopID else { return }
+    func confirmArrivalForActiveStop() {
+        guard let arrivalConfirmationStop else { return }
+        self.arrivalConfirmationStop = nil
+        markStopCompleted(arrivalConfirmationStop)
+    }
+
+    func keepActiveStopInProgress() {
+        guard let arrivalConfirmationStop else { return }
+        self.arrivalConfirmationStop = nil
+        setStopInProgress(arrivalConfirmationStop)
+    }
+
+    func dismissArrivalConfirmation() {
+        arrivalConfirmationStop = nil
+    }
+
+    func completeRoute() {
+        guard !isPlanCompleted, !stops.isEmpty else { return }
         do {
-            apply(try repository.updateStopCompletion(id: activeNavigationStopID, isCompleted: true))
-            self.activeNavigationStopID = nil
-            focusNextNavigationStop()
+            apply(try repository.updatePlanCompletion(isCompleted: true))
+            isNavigatingRoute = false
+            arrivalConfirmationStop = nil
+            refreshRecentPlans()
+            refreshBookmarkedPlans()
+        } catch {
+            errorMessage = UserFacingErrorMessage.updateProgress
+        }
+    }
+
+    func reopenRoute() {
+        guard isPlanCompleted else { return }
+        do {
+            apply(try repository.updatePlanCompletion(isCompleted: false))
+            refreshRecentPlans()
+            refreshBookmarkedPlans()
         } catch {
             errorMessage = UserFacingErrorMessage.updateProgress
         }
     }
 
     func nextNavigationStop() -> PlanStopSnapshot? {
-        nextUnvisitedStop()
+        guard !isPlanCompleted else { return nil }
+        return nextUnvisitedStop()
     }
 
     private func nextUnvisitedStop(after index: Int? = nil) -> PlanStopSnapshot? {
@@ -580,30 +665,12 @@ final class HomeMapViewModel: ObservableObject {
             return nil
         }
 
-        return stops[startIndex...].first { !visitedStopIDs.contains($0.id) }
-    }
-
-    private func resetCompletionFromStopIfNeeded(_ stop: PlanStopSnapshot) {
-        guard let stopIndex = stops.firstIndex(where: { $0.id == stop.id }) else { return }
-        let stopsToReset = stops[stopIndex...].filter { visitedStopIDs.contains($0.id) }
-        guard !stopsToReset.isEmpty else { return }
-
-        do {
-            var updatedPlan: PlanSnapshot?
-            for stop in stopsToReset {
-                updatedPlan = try repository.updateStopCompletion(id: stop.id, isCompleted: false)
-            }
-            if let updatedPlan {
-                apply(updatedPlan)
-            }
-        } catch {
-            errorMessage = UserFacingErrorMessage.updateProgress
-        }
+        return stops[startIndex...].first { $0.progressState != .completed }
     }
 
     private func focusNextNavigationStop() {
         if let nextStop = nextUnvisitedStop() {
-            isNavigatingRoute = true
+            isNavigatingRoute = false
             selectedStopID = nextStop.id
         } else {
             isNavigatingRoute = false
@@ -660,14 +727,46 @@ final class HomeMapViewModel: ObservableObject {
         currentPlanID = plan.id
         planTitle = plan.title
         isPlanFavorite = plan.isFavorite
+        isPlanCompleted = plan.isCompleted
         stops = plan.stops.sorted { $0.sortIndex < $1.sortIndex }
         visitedStopIDs = Set(stops.filter(\.isCompleted).map(\.id))
+        activeNavigationStopID = plan.activeNavigationStopID
+        isNavigatingRoute = plan.activeNavigationStopID != nil && !plan.isCompleted
     }
 
     private func resetNavigationProgress() {
         isNavigatingRoute = false
-        activeNavigationStopID = nil
+        arrivalConfirmationStop = nil
+        clearPersistedActiveNavigationStop()
     }
+
+    private func clearPersistedActiveNavigationStop() {
+        do {
+            apply(try repository.updateActiveNavigationStop(id: nil))
+        } catch {
+            errorMessage = UserFacingErrorMessage.updateProgress
+        }
+    }
+
+    private func setStopInProgress(_ stop: PlanStopSnapshot) {
+        guard !isPlanCompleted else { return }
+        do {
+            apply(try repository.updateStopProgress(id: stop.id, state: .inProgress))
+            if activeNavigationStopID == stop.id {
+                isNavigatingRoute = true
+            }
+            arrivalConfirmationStop = nil
+            selectedStopID = stop.id
+            refreshRecentPlans()
+            refreshBookmarkedPlans()
+        } catch {
+            errorMessage = UserFacingErrorMessage.updateProgress
+        }
+    }
+
+    private static let arrivalPromptRadius: CLLocationDistance = 200
+    private static let maximumArrivalAccuracy: CLLocationAccuracy = 100
+    private static let maximumLocationAge: TimeInterval = 60
 
     private func scheduleDeleteUndoExpiry(for undoID: UUID) {
         deleteUndoTask?.cancel()

@@ -10,6 +10,8 @@ final class Plan {
     var isFavorite: Bool
     var createdAt: Date
     var updatedAt: Date
+    var completedAt: Date?
+    var activeNavigationStopID: UUID?
 
     init(
         id: UUID = UUID(),
@@ -18,7 +20,9 @@ final class Plan {
         isCurrent: Bool = false,
         isFavorite: Bool = false,
         createdAt: Date = Date(),
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        completedAt: Date? = nil,
+        activeNavigationStopID: UUID? = nil
     ) {
         self.id = id
         self.userID = userID
@@ -27,6 +31,8 @@ final class Plan {
         self.isFavorite = isFavorite
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.completedAt = completedAt
+        self.activeNavigationStopID = activeNavigationStopID
     }
 }
 
@@ -42,6 +48,7 @@ final class PlanStop {
     var note: String
     var sortIndex: Int
     var isCompleted: Bool = false
+    var progressStateRawValue: String?
     var createdAt: Date
     var updatedAt: Date
 
@@ -56,6 +63,7 @@ final class PlanStop {
         note: String = "",
         sortIndex: Int,
         isCompleted: Bool = false,
+        progressState: StopProgressState? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
@@ -68,9 +76,26 @@ final class PlanStop {
         self.longitude = longitude
         self.note = note
         self.sortIndex = sortIndex
-        self.isCompleted = isCompleted
+        let resolvedProgressState = progressState ?? (isCompleted ? .completed : .notStarted)
+        self.isCompleted = resolvedProgressState == .completed
+        self.progressStateRawValue = resolvedProgressState.rawValue
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+}
+
+extension PlanStop {
+    var progressState: StopProgressState {
+        get {
+            if let progressStateRawValue, let state = StopProgressState(rawValue: progressStateRawValue) {
+                return state
+            }
+            return isCompleted ? .completed : .notStarted
+        }
+        set {
+            progressStateRawValue = newValue.rawValue
+            isCompleted = newValue == .completed
+        }
     }
 }
 
@@ -85,7 +110,7 @@ extension PlanStop {
             longitude: longitude,
             note: note,
             sortIndex: sortIndex,
-            isCompleted: isCompleted
+            progressState: progressState
         )
     }
 }
