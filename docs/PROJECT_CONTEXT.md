@@ -1,6 +1,6 @@
 # Plotly project context
 
-Updated: 2026-12-16. Source status below is based on repository inspection; implemented code is not automatically considered runtime-verified.
+Updated: 2026-12-18. Source status below is based on repository inspection; implemented code is not automatically considered runtime-verified.
 
 ## Product overview
 
@@ -36,7 +36,11 @@ These are requirements, not proof that each flow works on a device. See `docs/PR
 ### Verified
 
 - The Debug simulator build succeeded on 2026-12-15. This verifies compilation for that build configuration only.
-- No end-to-end user feature has been recorded as verified on a physical device.
+- The user reports that destination search functions properly on a physical device after the search-cancellation fix. Device model, iOS version, and exact cases tested were not recorded.
+- The user reports that multiple destinations appear together in the itinerary and on the map on their phone. Device model, iOS version, location-permission state, and exact stops were not recorded.
+- The user reports that the current straight-line Optimize Route order is right/acceptable on their phone. Device model, iOS version, route/stops, and selected optimization mode were not recorded.
+- The user confirms on their phone that manual route lines are gray, optimized lines are blue, adding a stop after optimization returns the line to gray, and the map line follows the displayed stop order. Device model, iOS version, and exact route/stops were not recorded.
+- The user reports that navigation opens Apple Maps correctly and that a route remains available after leaving and reopening it. Device model, iOS version, exact cases, and whether save/reopen included a full app relaunch were not recorded.
 
 ### Implemented in source; feature verification outstanding
 
@@ -44,7 +48,7 @@ The feature-by-feature implementation status is in the table below and `docs/PRO
 
 ## Planned features
 
-No additional user-facing feature beyond the confirmed MVP has been recorded as approved or scheduled. The next planned activity is to test existing destination search and adding stops on a real device. Address import remains outside that test, with its UI entry hidden.
+No additional user-facing feature beyond the confirmed MVP has been recorded as approved or scheduled. The current route order and map line remain straight-line based. A future release is intended to optimize by actual road distance and travel time and show the resulting road route on the map, with traffic and opening hours as future optimization factors. Plotly will never provide turn-by-turn navigation; users hand off navigation to an external navigation app. Address import remains outside the preliminary walkthrough, with its UI entry hidden.
 
 ## Product features and implementation status
 
@@ -52,12 +56,12 @@ Status is based on source inspection. “Present in code” does not mean tested
 
 | Product feature or need | Product status | What the application currently contains |
 |---|---|---|
-| Enter multiple destinations | Confirmed MVP requirement | MapKit place suggestions can be selected and added repeatedly. Mocked search/add coverage exists; live search and device behavior remain unverified. |
-| Generate an efficient route connecting destinations | Confirmed MVP requirement | The Optimize Route UI remains available with nearest-next and farthest-first straight-line distance heuristics and optional fixed start/end stops. Manual drag-and-drop reordering is temporarily disabled. There is no road-aware route, driving-time estimate, or global shortest-route calculation. |
+| Enter multiple destinations | Confirmed MVP requirement | MapKit place suggestions can be selected and added repeatedly. Mocked search/add coverage exists. The user reports live search works on device; the exact cases and whether multiple additions were part of that check were not recorded. |
+| Generate an efficient route connecting destinations | Confirmed MVP requirement | The current Optimize Route UI uses nearest-next and farthest-first straight-line distance heuristics with optional fixed start/end stops. The map connects stop coordinates directly; its line is gray for manual order and blue after optimization. The user reports the route-line color and order behavior works on their phone. A future release is intended to optimize using actual road distance and travel time and show the resulting road route on the map. Manual drag-and-drop reordering is temporarily disabled. |
 | Consider apartment viewing opening hours | Idea; not a confirmed MVP requirement | No opening-hours or appointment-window logic was found. |
 | Consider traffic conditions | Idea; not a confirmed MVP requirement | No traffic-aware logic was found. |
 | Display useful destination information | Product need; details not finalized | Place names, formatted addresses, coordinates, and user-authored stop notes are represented. Apartment-specific details are not present. |
-| Save routes for later | Confirmed MVP requirement | SwiftData stores local plans and stops; recent routes and bookmarks are implemented in code. Persistence across a real-device relaunch has not been verified in this walkthrough. |
+| Save routes for later | Confirmed MVP requirement | SwiftData stores local plans and stops; recent routes and bookmarks are implemented in code. The user reports that a route remains available after leaving and reopening it; whether this included a full app relaunch is unknown. |
 | Organize multiple visits efficiently | Product goal | The itinerary list supports basic organization, but users currently cannot change visit order. Opening times and appointment schedules are not considered. |
 | Provide a user-friendly interface | Product goal | SwiftUI map, search panel, itinerary, route editor, and navigation controls are present. Usability has not been validated with users. |
 
@@ -100,7 +104,7 @@ Status is based on source inspection. “Present in code” does not mean tested
 
 ## Open questions
 
-- Current ordering uses straight-line distance heuristics; map geometry is a line between stops, not a road route. Decide whether the MVP promises stop-order suggestions or road-aware routing.
+- Current ordering uses straight-line distance heuristics; map geometry is a line between stops, not a road route. A future release is intended to use road distance and travel time and show the optimized road route; provider and detailed criteria remain open.
 - Navigation opens Apple Maps for one stop at a time. Whether a full multi-stop handoff is required remains open.
 - Route and account data are local. Decide whether to retain local profiles/sign-in or add account-backed sync; do not imply sync until it exists.
 - Address import is temporarily hidden for preliminary testing. Its implementation remains in source; see `docs/MVP_ISSUES.md`.
@@ -109,7 +113,7 @@ Status is based on source inspection. “Present in code” does not mean tested
 
 ## Important constraints
 
-- The current route order is a straight-line distance heuristic; no road-aware routing, traffic, opening-hours, or appointment-window calculation is present.
+- The current route order is a straight-line distance heuristic; no road-aware routing, traffic, opening-hours, or appointment-window calculation is present. Turn-by-turn instructions are outside Plotly's role.
 - The map draws a straight line between stops, and navigation opens Apple Maps for one stop at a time.
 - Route and account data are local to the device; there is no backend or cross-device sync.
 - Address import is temporarily hidden during preliminary testing; its implementation remains in source.

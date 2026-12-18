@@ -128,6 +128,7 @@ struct HomeMapScreen: View {
         ZStack(alignment: .top) {
             PlannerMapView(
                 stops: viewModel.stops,
+                isRouteOptimized: viewModel.routePlanningMode != .manual,
                 selectedStopID: $viewModel.selectedStopID,
                 draftMapPinCoordinate: viewModel.draftMapPinCoordinate,
                 userCoordinate: viewModel.userCoordinate,

@@ -21,7 +21,7 @@ Append new entries in date order. Preserve history; mark an entry superseded whe
 - **Decision:** MVP must support adding multiple destinations, viewing all stops in one itinerary, arranging them sensibly, viewing stops and route on a map, opening navigation, and saving routes.
 - **Alternatives considered:** No alternative MVP scope was recorded.
 - **Reason:** These are the user's stated essential requirements.
-- **Consequences:** Opening-hours scheduling, traffic-aware optimization, subscriptions, and broader positioning remain ideas until explicitly promoted into scope.
+- **Consequences:** Opening-hours scheduling, traffic-aware optimization, subscriptions, and broader positioning were ideas at the time. The opening-hours and traffic part is superseded by the 2026-12-18 future direction for road-aware optimization; subscriptions and broader positioning remain ideas.
 
 ## 2026-12-17 — Navigation progress requires user confirmation
 
@@ -55,12 +55,26 @@ Append new entries in date order. Preserve history; mark an entry superseded whe
 - **Reason:** The user wants a direct way to revisit an itinerary without rebuilding it.
 - **Implementation status:** Added to source; Debug simulator build succeeded. Runtime behavior and persisted reset have not been tested on device.
 
-## Open decisions (no selection recorded)
+## 2026-12-18 — Defer road-aware route optimization
+
+- **Decision:** Keep the current straight-line stop ordering and point-to-point map line for now. In a future release, optimize using actual road travel distance and travel time, and show that optimized road route on the map. Opening hours, traffic, and other factors may also be considered in that future optimization.
+- **Navigation boundary:** Plotly will never provide turn-by-turn navigation. Users hand off navigation to an external navigation app; route optimization and route display are Plotly responsibilities.
+- **Reason:** The current release can retain its existing route-planning behavior while road-aware optimization is future work.
+- **Consequences:** The current map line does not follow roads, and the current optimizer does not use road distance or travel time. The future routing provider, optimization criteria, and treatment of opening hours and traffic remain to be decided.
+
+## 2026-12-18 — Distinguish manual and optimized route lines
+
+- **Decision:** Show manual/unoptimized routes in neutral gray and optimized routes in blue on the map.
+- **State meaning:** The color reflects whether Optimize Route was applied. It does not claim that a manually ordered route is mathematically inefficient. Adding a stop returns the route to manual state, so its line uses gray until optimization is applied again.
+- **Reason:** Users should be able to tell at a glance whether the displayed order is the one produced by the optimizer.
+- **Implementation status:** Added to source; the user reports that the colors and route order work on their phone. Device details were not recorded.
+
+## Open decisions
 
 ### Route semantics
 
-- **Options:** Describe the current feature as a stop-order suggestion, or implement a road-aware route with road geometry and travel estimates.
-- **Reason still open:** The user has not selected which meaning “efficient route” must promise in the MVP.
+- **Decision recorded 2026-12-18:** Keep straight-line ordering and point-to-point map geometry for now; plan future optimization by actual road distance and travel time, with the optimized road route shown on the map. Plotly will never provide turn-by-turn navigation.
+- **Still open:** Routing provider, exact future optimization criteria, and whether/how opening hours, traffic, and other factors are incorporated.
 - **Current limitation:** The implementation uses straight-line distances and a nearest-neighbor heuristic; map drawing connects stop coordinates directly.
 
 ### Account and storage model
@@ -76,4 +90,4 @@ Append new entries in date order. Preserve history; mark an entry superseded whe
 
 ### Business model and extended product scope
 
-- A free tier plus a possible subscription near €30/year, viewing hours, traffic, richer destination information, and expansion beyond apartment hunting are ideas only. No pricing, monetization, data-provider, or roadmap decision has been made.
+- A free tier plus a possible subscription near €30/year, richer destination information, and expansion beyond apartment hunting are ideas only. No pricing or monetization decision has been made. Opening hours and traffic are possible factors for the future road-aware optimization described above; their exact role remains open.

@@ -6,13 +6,13 @@ Audit findings and release work to resolve before the first public release. Addr
 
 - Address import is outside the current test scope. The menu entry and sheet presentation are hidden for now; the underlying import implementation remains available for a later step.
 
-## Route calculation does not reflect roads
+## Future road-aware route optimization
 
 - **Type:** MVP gap
-- **Priority:** Release decision
+- **Priority:** Planned future release
 - **Current behavior:** Optimize Route can change stop order using straight-line heuristics; manual drag reordering is temporarily disabled due to edge cases. The map draws a straight line between stop coordinates.
-- **Impact:** The result is not necessarily the shortest or fastest driving route and does not show the actual road path.
-- **Required decision:** Either define the MVP as stop-order suggestions and label the feature accordingly, or implement road-based route calculation, road geometry, and travel estimates.
+- **Impact:** The current result is not necessarily the shortest or fastest driving route and does not show the road path.
+- **Direction recorded (2026-12-18):** For a future release, optimize using actual road distance and travel time, consider traffic and opening hours, and show the optimized route on the map. Plotly will never provide turn-by-turn navigation; users hand off to an external navigation app. Exact criteria and routing provider are open.
 - **Relevant code:** `Plotly/Services/RoutePlanner.swift`, `Plotly/Views/PlannerMapView.swift`
 
 ## Navigation progress needs physical-device verification
@@ -35,7 +35,7 @@ Audit findings and release work to resolve before the first public release. Addr
 
 ## Release readiness checklist
 
-- [ ] Decide and communicate whether route optimization is a stop-order suggestion or a road-aware driving route. If road-aware routing is expected, implement and validate road-based routing and map display.
+- [ ] Implement and validate future road-aware optimization by road distance and travel time, with the optimized route displayed on the map; decide provider and detailed criteria first.
 - [ ] Verify navigation progress on a physical device, including return-from-Maps without arrival, proximity confirmation, explicit leg completion, partial trip completion/reopen, and persisted statuses.
 - [ ] Add the required privacy manifest, an accessible privacy policy, and accurate App Store privacy details.
 - [ ] Either configure and test Apple sign-in for distribution or simplify onboarding around local, guest use.

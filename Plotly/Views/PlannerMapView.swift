@@ -4,6 +4,7 @@ import SwiftUI
 
 struct PlannerMapView: View {
     let stops: [PlanStopSnapshot]
+    let isRouteOptimized: Bool
     @Binding var selectedStopID: UUID?
     let draftMapPinCoordinate: CLLocationCoordinate2D?
     let userCoordinate: CLLocationCoordinate2D?
@@ -28,6 +29,7 @@ struct PlannerMapView: View {
     private func activeMap(size: CGSize) -> some View {
         MapKitPlannerMapView(
             stops: stops,
+            isRouteOptimized: isRouteOptimized,
             selectedStopID: $selectedStopID,
             draftMapPinCoordinate: draftMapPinCoordinate,
             userCoordinate: userCoordinate,
@@ -48,6 +50,7 @@ struct MapVisibleInsets: Equatable {
 
 private struct MapKitPlannerMapView: View {
     let stops: [PlanStopSnapshot]
+    let isRouteOptimized: Bool
     @Binding var selectedStopID: UUID?
     let draftMapPinCoordinate: CLLocationCoordinate2D?
     let userCoordinate: CLLocationCoordinate2D?
@@ -63,6 +66,12 @@ private struct MapKitPlannerMapView: View {
 
     private var routeCoordinates: [CLLocationCoordinate2D] {
         stops.map(\.coordinate)
+    }
+
+    private var routeLineColor: Color {
+        isRouteOptimized
+            ? Color(.systemBlue).opacity(0.62)
+            : Color(.systemGray).opacity(0.72)
     }
 
     private var focusedRegion: MKCoordinateRegion {
@@ -149,7 +158,7 @@ private struct MapKitPlannerMapView: View {
                 if routeCoordinates.count > 1 {
                     MapPolyline(coordinates: routeCoordinates)
                         .stroke(
-                            Color(.systemBlue).opacity(0.62),
+                            routeLineColor,
                             style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round)
                         )
                 }
